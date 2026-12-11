@@ -411,3 +411,51 @@ func TestConcurrentClear(t *testing.T) {
 
 	wg.Wait()
 }
+
+func TestMaxHeap_PushPop(t *testing.T) {
+	h := &maxHeap{}
+	h.Push(&lruEntry{value: "a", used: 1})
+	h.Push(&lruEntry{value: "b", used: 2})
+
+	if h.Len() != 2 {
+		t.Fatalf("Len = %d, want 2", h.Len())
+	}
+
+	got := h.Pop().(*lruEntry)
+	if got.value != "b" {
+		t.Fatalf("Pop returned %q, want the last pushed element %q", got.value, "b")
+	}
+	if h.Len() != 1 {
+		t.Fatalf("Len after Pop = %d, want 1", h.Len())
+	}
+}
+
+func TestLruStop_Idempotent(t *testing.T) {
+	lruBank := NewLruStringBank(2, time.Hour).(*lruStringBank)
+	lruBank.Stop()
+	lruBank.Stop() // second call must be a no-op
+}
+
+func TestLruBackgroundEvictionTrimsToCapacity(t *testing.T) {
+	lruBank := NewLruStringBank(2, 10*time.Millisecond).(*lruStringBank)
+	defer lruBank.Stop()
+
+	// 3 entries is at the inline-eviction threshold (capacity + capacity/2), so only
+	// the background ticker can trim this back to capacity.
+	for _, s := range []string{"a", "b", "c"} {
+		lOrS(lruBank, s)
+		time.Sleep(2 * time.Millisecond)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		lruBank.lock.Lock()
+		n := len(lruBank.m)
+		lruBank.lock.Unlock()
+		if n <= 2 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("background eviction did not trim the bank to capacity")
+}

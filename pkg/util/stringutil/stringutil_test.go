@@ -358,3 +358,94 @@ func BenchmarkLruStringBankFuncNoDuplicate(b *testing.B) {
 	stringutil.UpdateStringBank(sb)
 	benchmarkStringBank(b, standardBankTest, 1_000_000, 1_000_000, true)
 }
+
+// restoreBank puts the package-level bank back to a fresh default after a test swaps it.
+func restoreBank(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() { stringutil.UpdateStringBank(stringutil.NewStringBank()) })
+}
+
+func TestBankReturnsInternedString(t *testing.T) {
+	restoreBank(t)
+	stringutil.UpdateStringBank(stringutil.NewStringBank())
+
+	first := stringutil.Bank(string([]byte("interned")))
+	second := stringutil.Bank(string([]byte("interned")))
+
+	if first != "interned" || second != "interned" {
+		t.Fatalf("unexpected values %q, %q", first, second)
+	}
+	if unsafe.StringData(first) != unsafe.StringData(second) {
+		t.Fatal("expected both calls to return the same backing allocation")
+	}
+}
+
+func TestBankFuncUsesAllocatorOnlyOnMiss(t *testing.T) {
+	restoreBank(t)
+	stringutil.UpdateStringBank(stringutil.NewStringBank())
+
+	calls := 0
+	alloc := func() string {
+		calls++
+		return "k"
+	}
+	stringutil.BankFunc("k", alloc)
+	stringutil.BankFunc("k", alloc)
+	if calls != 1 {
+		t.Fatalf("allocator called %d times, want 1", calls)
+	}
+}
+
+func TestClearBankDropsEntries(t *testing.T) {
+	restoreBank(t)
+	stringutil.UpdateStringBank(stringutil.NewStringBank())
+
+	calls := 0
+	alloc := func() string {
+		calls++
+		return "k"
+	}
+	stringutil.BankFunc("k", alloc)
+	stringutil.ClearBank()
+	stringutil.BankFunc("k", alloc)
+	if calls != 2 {
+		t.Fatalf("allocator called %d times, want 2", calls)
+	}
+}
+
+func TestUpdateStringBankSwapsAndClearsPrevious(t *testing.T) {
+	restoreBank(t)
+
+	old := stringutil.NewStringBank()
+	stringutil.UpdateStringBank(old)
+
+	alloc := func() string { return "k" }
+	old.LoadOrStoreFunc("k", alloc)
+
+	replacement := stringutil.NewStringBank()
+	stringutil.UpdateStringBank(replacement)
+
+	if stringutil.GetStringBank() != replacement {
+		t.Fatal("GetStringBank did not return the replacement bank")
+	}
+	// the previous bank must have been cleared on swap
+	if _, cached := old.LoadOrStoreFunc("k", alloc); cached {
+		t.Fatal("previous bank was not cleared")
+	}
+}
+
+func TestUpdateStringBankNilInstallsNoOp(t *testing.T) {
+	restoreBank(t)
+	stringutil.UpdateStringBank(nil)
+
+	calls := 0
+	alloc := func() string {
+		calls++
+		return "k"
+	}
+	stringutil.BankFunc("k", alloc)
+	stringutil.BankFunc("k", alloc)
+	if calls != 2 {
+		t.Fatalf("no-op bank should allocate every time, allocator called %d times", calls)
+	}
+}
