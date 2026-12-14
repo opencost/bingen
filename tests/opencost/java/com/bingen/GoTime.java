@@ -29,6 +29,11 @@ public final class GoTime {
     // Seconds between Jan 1, year 1 (go's absolute epoch) and the unix epoch.
     private static final long UNIX_TO_INTERNAL = 62135596800L;
 
+    // Payload lengths of go's time.MarshalBinary: version 2 adds sub-minute
+    // zone offset seconds.
+    private static final int V1_LENGTH = 15;
+    private static final int V2_LENGTH = 16;
+
     private GoTime() {
     }
 
@@ -45,7 +50,10 @@ public final class GoTime {
      * Reads a length-prefixed go time payload. 
      */
     public static OffsetDateTime decode(ReadBuffer buff) {
-        int len = buff.readInt();
+        int len = buff.readLength();
+        if (len != V1_LENGTH && len != V2_LENGTH) {
+            throw new IllegalArgumentException("GoTime: invalid length " + len);
+        }
         return unmarshal(buff.readBytes(len));
     }
 
@@ -68,7 +76,7 @@ public final class GoTime {
             offsetMin = offset / 60;
         }
 
-        byte[] enc = new byte[version == 2 ? 16 : 15];
+        byte[] enc = new byte[version == 2 ? V2_LENGTH : V1_LENGTH];
         enc[0] = (byte) version;
         putLongBE(enc, 1, sec);
         putIntBE(enc, 9, nsec);
@@ -80,9 +88,15 @@ public final class GoTime {
     }
 
     static OffsetDateTime unmarshal(byte[] b) {
+        if (b.length == 0) {
+            throw new IllegalArgumentException("GoTime: invalid length 0");
+        }
         int version = b[0];
         if (version != 1 && version != 2) {
             throw new IllegalArgumentException("GoTime: unsupported version " + version);
+        }
+        if (b.length != (version == 2 ? V2_LENGTH : V1_LENGTH)) {
+            throw new IllegalArgumentException("GoTime: invalid length " + b.length + " for version " + version);
         }
         long sec = getLongBE(b, 1);
         int nsec = getIntBE(b, 9);

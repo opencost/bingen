@@ -2,11 +2,13 @@ package java
 
 import (
 	"fmt"
+	"reflect"
 	"testing"
 	"time"
 
 	"github.com/opencost/bingen/internal/types"
 	"github.com/opencost/bingen/tests/aliasnil"
+	"github.com/opencost/bingen/tests/aliasstruct"
 	"github.com/opencost/bingen/tests/container"
 	"github.com/opencost/bingen/tests/shape"
 	"github.com/opencost/bingen/tests/sttable"
@@ -248,6 +250,39 @@ func TestRoundTrip_NilableAlias(t *testing.T) {
 	}
 
 	testRunner.Run(instance)
+}
+
+// TestRoundTrip_StructAlias covers aliases of a struct (type InnerAlias Inner)
+// as a field, a pointer, a slice element, a map value, and an alias of an
+// alias. Go encodes, Java decodes and re-encodes, and Go decodes the result.
+func TestRoundTrip_StructAlias(t *testing.T) {
+	const goPackage = "aliasstruct"
+	const harnessName = "AliasStructReencodeMain"
+
+	checkJava(t)
+
+	javaMain := &javaSource{
+		FileName: harnessName,
+		Source:   RoundTripJavaSourceFor(BaseJavaPackage, goPackage, "Holder", harnessName),
+	}
+
+	testRunner := newRoundTripTestBuilder[aliasstruct.Holder](goPackage, javaMain).
+		WithAssertion(func(t *testing.T, h1, h2 *aliasstruct.Holder) {
+			if !reflect.DeepEqual(h1, h2) {
+				t.Fatalf("round-trip mismatch:\n orig: %#v\n back: %#v", h1, h2)
+			}
+		}).
+		Build(t)
+
+	defer testRunner.Cleanup()
+
+	testRunner.Run(&aliasstruct.Holder{
+		In:    aliasstruct.InnerAlias{Name: "in", Count: 1},
+		Ptr:   &aliasstruct.InnerAlias{Name: "ptr", Count: 2},
+		List:  []aliasstruct.InnerAlias{{Name: "a", Count: 3}, {Name: "b", Count: 4}},
+		ByKey: map[string]aliasstruct.InnerAlias{"k": {Name: "v", Count: 5}},
+		Outer: aliasstruct.OuterAlias{Name: "outer", Count: 6},
+	})
 }
 
 // feedStruct builds a streamable Feed{Name string, Items []string, Score int}.

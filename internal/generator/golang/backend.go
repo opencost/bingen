@@ -2,6 +2,9 @@ package golang
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"strings"
 
 	"github.com/opencost/bingen/internal/generator/core"
@@ -103,6 +106,12 @@ func (g *GoBackend) Default(t types.GenType, opts *types.FieldOpts) string {
 	}
 
 	code := t.Code()
+
+	// alias default: the underlying type's default, converted back to the alias
+	if code == types.TypeAlias {
+		at := t.(*types.AliasType)
+		return fmt.Sprintf("%s(%s)", t.TypeName(), g.Default(at.Alias, opts))
+	}
 
 	// bool default
 	if code == types.TypeBool {
@@ -275,6 +284,11 @@ func (g *GoBackend) EncodeAlias(e *core.Emit, at *types.AliasType, target string
 	var casted string
 	if at.Alias.IsPtr() {
 		casted = fmt.Sprintf("((%s)(%s))", at.Alias.TypeName(), inner)
+	} else if u := underlying(at.Alias); !u.IsPtr() && (u.Code() == types.TypeStruct || u.Code() == types.TypeReference) {
+		// a struct (or external type) marshals through a pointer receiver, and its
+		// preprocess hook must modify the original: convert through a pointer so
+		// the result stays addressable and shares the original's memory
+		casted = fmt.Sprintf("(*(*%s)(%s))", at.Alias.TypeName(), addressOf(inner))
 	} else {
 		casted = fmt.Sprintf("%s(%s)", at.Alias.TypeName(), inner)
 	}
@@ -563,12 +577,14 @@ func (g *GoBackend) StreamMap(e *core.Emit, t *types.MapType, body func()) {
 }
 
 func (g *GoBackend) StreamDefault(e *core.Emit, t types.GenType, opts *types.FieldOpts) {
-	if t.IsNilable() {
+	// classify an alias by its underlying type, so it yields what that type would
+	u := underlying(t)
+	if t.IsNilable() || u.IsNilable() {
 		g.YieldNil(e)
 		return
 	}
 
-	if t.Code() <= types.TypeString {
+	if u.Code() <= types.TypeString {
 		v := e.NextVar()
 		e.Linef("var %s %s = %s // default", v, t.TypeName(), g.Default(t, opts))
 		g.Yield(e, v)
@@ -584,5 +600,31 @@ func (g *GoBackend) StreamDefault(e *core.Emit, t types.GenType, opts *types.Fie
 		v := e.NextVar()
 		e.Linef("var %s %s = %s // default", v, t.TypeName(), def)
 		g.Yield(e, v)
+	}
+}
+
+// addressOf returns an expression for the address of the addressable expression
+// x. When x is a dereference, *p or (*p), it returns p itself: &*p is redundant
+// and reported by staticcheck (SA4001).
+func addressOf(x string) string {
+	fset := token.NewFileSet()
+	expr, err := parser.ParseExprFrom(fset, "", x, 0)
+	if err == nil {
+		if star, ok := ast.Unparen(expr).(*ast.StarExpr); ok {
+			return x[fset.Position(star.X.Pos()).Offset:fset.Position(star.X.End()).Offset]
+		}
+	}
+	return "&" + x
+}
+
+// underlying follows a chain of aliases to the first non-alias type. It does not
+// carry over t's own pointer-ness, so callers check t.IsNilable() separately.
+func underlying(t types.GenType) types.GenType {
+	for {
+		at, ok := t.(*types.AliasType)
+		if !ok {
+			return t
+		}
+		t = at.Alias
 	}
 }

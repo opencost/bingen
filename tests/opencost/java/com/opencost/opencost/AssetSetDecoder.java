@@ -56,8 +56,8 @@ public final class AssetSetDecoder implements BinDecoder<AssetSet> {
         if (buff.readUInt8() == 0) {
             v0 = null;
         } else {
-            int v1 = buff.readInt(); // slice length
-            v0 = new ArrayList<>(v1);
+            int v1 = buff.readLength(); // slice length
+            v0 = new ArrayList<>(ReadBuffer.initialCapacity(v1));
             for (int v2 = 0; v2 < v1; v2++) {
                 String v3;
                 if (ctx.isStringTable()) {
@@ -73,8 +73,8 @@ public final class AssetSetDecoder implements BinDecoder<AssetSet> {
         if (buff.readUInt8() == 0) {
             v4 = null;
         } else {
-            int v5 = buff.readInt(); // map length
-            v4 = new LinkedHashMap<>(v5);
+            int v5 = buff.readLength(); // map length
+            v4 = new LinkedHashMap<>(ReadBuffer.initialCapacity(v5));
             for (int v6 = 0; v6 < v5; v6++) {
                 String v7;
                 if (ctx.isStringTable()) {
@@ -108,8 +108,8 @@ public final class AssetSetDecoder implements BinDecoder<AssetSet> {
         if (buff.readUInt8() == 0) {
             v12 = null;
         } else {
-            int v13 = buff.readInt(); // slice length
-            v12 = new ArrayList<>(v13);
+            int v13 = buff.readLength(); // slice length
+            v12 = new ArrayList<>(ReadBuffer.initialCapacity(v13));
             for (int v14 = 0; v14 < v13; v14++) {
                 String v15;
                 if (ctx.isStringTable()) {
@@ -125,8 +125,8 @@ public final class AssetSetDecoder implements BinDecoder<AssetSet> {
         if (buff.readUInt8() == 0) {
             v16 = null;
         } else {
-            int v17 = buff.readInt(); // slice length
-            v16 = new ArrayList<>(v17);
+            int v17 = buff.readLength(); // slice length
+            v16 = new ArrayList<>(ReadBuffer.initialCapacity(v17));
             for (int v18 = 0; v18 < v17; v18++) {
                 String v19;
                 if (ctx.isStringTable()) {

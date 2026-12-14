@@ -56,8 +56,8 @@ public final class AnyDecoder implements BinDecoder<Any> {
         if (buff.readUInt8() == 0) {
             v0 = null;
         } else {
-            int v1 = buff.readInt(); // map length
-            v0 = new LinkedHashMap<>(v1);
+            int v1 = buff.readLength(); // map length
+            v0 = new LinkedHashMap<>(ReadBuffer.initialCapacity(v1));
             for (int v2 = 0; v2 < v1; v2++) {
                 String v3;
                 if (ctx.isStringTable()) {

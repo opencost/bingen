@@ -1196,136 +1196,166 @@ func (stream *ParentStream) Stream() iter.Seq2[bstream.BingenFieldInfo, *bstream
 			Type: reflect.TypeFor[OtherChildInfo](),
 			Name: "ChildrenInfo",
 		}
-		// --- [begin][read][streaming-slice]([]ChildInfo) ---
-		v20 := buff.ReadInt() // slice len
-		for v21 := range v20 {
-			var v22 ChildInfo
-			// --- [begin][read][alias](ChildInfo) ---
-			var v23 *Info
-			if buff.ReadUInt8() == uint8(0) {
-				v23 = nil
-			} else {
-				// --- [begin][read][struct](Info) ---
-				v24 := new(Info)
-				buff.ReadInt() // [compatibility, unused]
-				v25 := v24.UnmarshalBinaryWithContext(ctx)
-				if v25 != nil {
-					stream.err = v25
-					return
-				}
-				v23 = v24
-				// --- [end][read][struct](Info) ---
-			}
-			v22 = ChildInfo(v23)
-			// --- [end][read][alias](ChildInfo) ---
-			if !yield(fi, bstream.PairV(v21, v22)) {
+		if buff.ReadUInt8() == uint8(0) {
+			if !yield(fi, nil) {
 				return
 			}
+		} else {
+			// --- [begin][read][streaming-slice]([]ChildInfo) ---
+			v20 := buff.ReadInt() // slice len
+			for v21 := range v20 {
+				var v22 ChildInfo
+				// --- [begin][read][alias](ChildInfo) ---
+				var v23 *Info
+				if buff.ReadUInt8() == uint8(0) {
+					v23 = nil
+				} else {
+					// --- [begin][read][struct](Info) ---
+					v24 := new(Info)
+					buff.ReadInt() // [compatibility, unused]
+					v25 := v24.UnmarshalBinaryWithContext(ctx)
+					if v25 != nil {
+						stream.err = v25
+						return
+					}
+					v23 = v24
+					// --- [end][read][struct](Info) ---
+				}
+				v22 = ChildInfo(v23)
+				// --- [end][read][alias](ChildInfo) ---
+				if !yield(fi, bstream.PairV(v21, v22)) {
+					return
+				}
+			}
+			// --- [end][read][streaming-slice]([]ChildInfo) ---
 		}
-		// --- [end][read][streaming-slice]([]ChildInfo) ---
 		fi = bstream.BingenFieldInfo{
 			Type: reflect.TypeFor[shared.FloatList](),
 			Name: "FavoriteNumbers",
 		}
-		// --- [begin][read][streaming-slice]([]float64) ---
-		v26 := buff.ReadInt() // slice len
-		for v27 := range v26 {
-			var v28 float64
-			v28 = buff.ReadFloat64()
-			if !yield(fi, bstream.PairV(v27, v28)) {
+		if buff.ReadUInt8() == uint8(0) {
+			if !yield(fi, nil) {
 				return
 			}
+		} else {
+			// --- [begin][read][streaming-slice]([]float64) ---
+			v26 := buff.ReadInt() // slice len
+			for v27 := range v26 {
+				var v28 float64
+				v28 = buff.ReadFloat64()
+				if !yield(fi, bstream.PairV(v27, v28)) {
+					return
+				}
+			}
+			// --- [end][read][streaming-slice]([]float64) ---
 		}
-		// --- [end][read][streaming-slice]([]float64) ---
 		fi = bstream.BingenFieldInfo{
 			Type: reflect.TypeFor[shared.StrMap](),
 			Name: "NameMap",
 		}
-		// --- [begin][read][streaming-map](map[string]int) ---
-		v29 := buff.ReadInt() // map len
-		for range v29 {
-			var v30 string
-			if ctx.IsStringTable() {
-				v31 := buff.ReadInt() // read string index
-				v30 = ctx.Table.At(v31)
-			} else {
-				v30 = buff.ReadString() // read string
-			}
-			var v32 int
-			v32 = buff.ReadInt()
-			if !yield(fi, bstream.PairV(v30, v32)) {
+		if buff.ReadUInt8() == uint8(0) {
+			if !yield(fi, nil) {
 				return
 			}
+		} else {
+			// --- [begin][read][streaming-map](map[string]int) ---
+			v29 := buff.ReadInt() // map len
+			for range v29 {
+				var v30 string
+				if ctx.IsStringTable() {
+					v31 := buff.ReadInt() // read string index
+					v30 = ctx.Table.At(v31)
+				} else {
+					v30 = buff.ReadString() // read string
+				}
+				var v32 int
+				v32 = buff.ReadInt()
+				if !yield(fi, bstream.PairV(v30, v32)) {
+					return
+				}
+			}
+			// --- [end][read][streaming-map](map[string]int) ---
 		}
-		// --- [end][read][streaming-map](map[string]int) ---
 		fi = bstream.BingenFieldInfo{
 			Type: reflect.TypeFor[shared.UIntPtrList](),
 			Name: "U32s",
 		}
-		// --- [begin][read][streaming-slice]([]*uint32) ---
-		v33 := buff.ReadInt() // slice len
-		for v34 := range v33 {
-			var v35 *uint32
-			if buff.ReadUInt8() == uint8(0) {
-				v35 = nil
-			} else {
-				v36 := buff.ReadUInt32()
-				v35 = &v36
-			}
-			if !yield(fi, bstream.PairV(v34, v35)) {
+		if buff.ReadUInt8() == uint8(0) {
+			if !yield(fi, nil) {
 				return
 			}
+		} else {
+			// --- [begin][read][streaming-slice]([]*uint32) ---
+			v33 := buff.ReadInt() // slice len
+			for v34 := range v33 {
+				var v35 *uint32
+				if buff.ReadUInt8() == uint8(0) {
+					v35 = nil
+				} else {
+					v36 := buff.ReadUInt32()
+					v35 = &v36
+				}
+				if !yield(fi, bstream.PairV(v34, v35)) {
+					return
+				}
+			}
+			// --- [end][read][streaming-slice]([]*uint32) ---
 		}
-		// --- [end][read][streaming-slice]([]*uint32) ---
 		fi = bstream.BingenFieldInfo{
 			Type: reflect.TypeFor[shared.DoubleSlice](),
 			Name: "Slices",
 		}
-		// --- [begin][read][streaming-slice]([][]map[string]*int) ---
-		v37 := buff.ReadInt() // slice len
-		for v38 := range v37 {
-			var v39 []map[string]*int
-			if buff.ReadUInt8() == uint8(0) {
-				v39 = nil
-			} else {
-				// --- [begin][read][slice]([]map[string]*int) ---
-				v40 := buff.ReadInt() // slice len
-				v39 = make([]map[string]*int, v40)
-				for v41 := range v40 {
-					var v42 map[string]*int
-					if buff.ReadUInt8() == uint8(0) {
-						v42 = nil
-					} else {
-						// --- [begin][read][map](map[string]*int) ---
-						v43 := buff.ReadInt() // map len
-						v42 = make(map[string]*int, v43)
-						for range v43 {
-							var v44 string
-							if ctx.IsStringTable() {
-								v45 := buff.ReadInt() // read string index
-								v44 = ctx.Table.At(v45)
-							} else {
-								v44 = buff.ReadString() // read string
-							}
-							var v46 *int
-							if buff.ReadUInt8() == uint8(0) {
-								v46 = nil
-							} else {
-								v47 := buff.ReadInt()
-								v46 = &v47
-							}
-							v42[v44] = v46
-						}
-						// --- [end][read][map](map[string]*int) ---
-					}
-					v39[v41] = v42
-				}
-				// --- [end][read][slice]([]map[string]*int) ---
-			}
-			if !yield(fi, bstream.PairV(v38, v39)) {
+		if buff.ReadUInt8() == uint8(0) {
+			if !yield(fi, nil) {
 				return
 			}
+		} else {
+			// --- [begin][read][streaming-slice]([][]map[string]*int) ---
+			v37 := buff.ReadInt() // slice len
+			for v38 := range v37 {
+				var v39 []map[string]*int
+				if buff.ReadUInt8() == uint8(0) {
+					v39 = nil
+				} else {
+					// --- [begin][read][slice]([]map[string]*int) ---
+					v40 := buff.ReadInt() // slice len
+					v39 = make([]map[string]*int, v40)
+					for v41 := range v40 {
+						var v42 map[string]*int
+						if buff.ReadUInt8() == uint8(0) {
+							v42 = nil
+						} else {
+							// --- [begin][read][map](map[string]*int) ---
+							v43 := buff.ReadInt() // map len
+							v42 = make(map[string]*int, v43)
+							for range v43 {
+								var v44 string
+								if ctx.IsStringTable() {
+									v45 := buff.ReadInt() // read string index
+									v44 = ctx.Table.At(v45)
+								} else {
+									v44 = buff.ReadString() // read string
+								}
+								var v46 *int
+								if buff.ReadUInt8() == uint8(0) {
+									v46 = nil
+								} else {
+									v47 := buff.ReadInt()
+									v46 = &v47
+								}
+								v42[v44] = v46
+							}
+							// --- [end][read][map](map[string]*int) ---
+						}
+						v39[v41] = v42
+					}
+					// --- [end][read][slice]([]map[string]*int) ---
+				}
+				if !yield(fi, bstream.PairV(v38, v39)) {
+					return
+				}
+			}
+			// --- [end][read][streaming-slice]([][]map[string]*int) ---
 		}
-		// --- [end][read][streaming-slice]([][]map[string]*int) ---
 	}
 }

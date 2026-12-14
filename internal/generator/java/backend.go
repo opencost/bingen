@@ -192,8 +192,8 @@ func (j *JavaBackend) ReadSlice(e *core.Emit, t *types.SliceType, v string, read
 	lenVar := e.NextVar()
 	idx := e.NextVar()
 
-	e.Linef("int %s = buff.readInt(); // slice length", lenVar)
-	e.Linef("%s = new %s<>(%s);", v, toShortTypeName(JavaListImplType), lenVar)
+	e.Linef("int %s = buff.readLength(); // slice length", lenVar)
+	e.Linef("%s = new %s<>(ReadBuffer.initialCapacity(%s));", v, toShortTypeName(JavaListImplType), lenVar)
 	e.Linef("for (int %s = 0; %s < %s; %s++) {", idx, idx, lenVar, idx)
 	e.Indented(func() {
 		e.Linef("%s.add(%s);", v, readElem())
@@ -208,8 +208,8 @@ func (j *JavaBackend) ReadMap(e *core.Emit, t *types.MapType, v string, readPair
 	lenVar := e.NextVar()
 	idx := e.NextVar()
 
-	e.Linef("int %s = buff.readInt(); // map length", lenVar)
-	e.Linef("%s = new %s<>(%s);", v, toShortTypeName(JavaMapImplType), lenVar)
+	e.Linef("int %s = buff.readLength(); // map length", lenVar)
+	e.Linef("%s = new %s<>(ReadBuffer.initialCapacity(%s));", v, toShortTypeName(JavaMapImplType), lenVar)
 	e.Linef("for (int %s = 0; %s < %s; %s++) {", idx, idx, lenVar, idx)
 	e.Indented(func() {
 		key, value := readPair()
@@ -282,7 +282,7 @@ func (j *JavaBackend) StreamNilGuard(e *core.Emit, whenNil, whenPresent func()) 
 func (j *JavaBackend) StreamSlice(e *core.Emit, t *types.SliceType, body func(index string)) {
 	lenVar := e.NextVar()
 	idx := e.NextVar()
-	e.Linef("int %s = buff.readInt();", lenVar)
+	e.Linef("int %s = buff.readLength();", lenVar)
 	e.Linef("for (int %s = 0; %s < %s; %s++) {", idx, idx, lenVar, idx)
 	e.Indented(func() { body(idx) })
 	e.Line("}")
@@ -291,7 +291,7 @@ func (j *JavaBackend) StreamSlice(e *core.Emit, t *types.SliceType, body func(in
 func (j *JavaBackend) StreamMap(e *core.Emit, t *types.MapType, body func()) {
 	lenVar := e.NextVar()
 	idx := e.NextVar()
-	e.Linef("int %s = buff.readInt();", lenVar)
+	e.Linef("int %s = buff.readLength();", lenVar)
 	e.Linef("for (int %s = 0; %s < %s; %s++) {", idx, idx, lenVar, idx)
 	e.Indented(body)
 	e.Line("}")

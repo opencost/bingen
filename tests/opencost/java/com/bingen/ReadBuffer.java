@@ -28,6 +28,12 @@ import java.util.Arrays;
  */
 public final class ReadBuffer {
 
+    /**
+     * The most capacity a collection preallocates from a wire length; it grows
+     * past this only as its elements actually arrive.
+     */
+    private static final int MAX_INITIAL_CAPACITY = 1024;
+
     private final InputStream in;
 
     private ReadBuffer(InputStream in) {
@@ -168,25 +174,40 @@ public final class ReadBuffer {
         return new String(strBytes, StandardCharsets.UTF_8);
     }
 
-    /** 
-     * Reads exactly {@code length} bytes from the buffer. 
+    /**
+     * Reads a 32-bit length or element count prefix, rejecting a negative value.
+     */
+    public int readLength() {
+        int length = readInt32();
+        if (length < 0) {
+            throw new IllegalStateException("bingen: invalid length " + length);
+        }
+        return length;
+    }
+
+    /**
+     * Returns the capacity to preallocate for {@code length} elements read from
+     * the wire, capped so that a hostile length cannot force a large allocation
+     * before its elements have arrived.
+     */
+    public static int initialCapacity(int length) {
+        return Math.min(length, MAX_INITIAL_CAPACITY);
+    }
+
+    /**
+     * Reads exactly {@code length} bytes from the buffer. Memory is allocated as
+     * the bytes arrive, not up front, so a hostile length cannot force a large
+     * allocation; a short input throws {@link BufferUnderflowException}.
      */
     public byte[] readBytes(int length) {
-        byte[] result = new byte[length];
-        int remaining = length;
-        int pos = 0;
-        while (remaining > 0) {
-            int n;
-            try {
-                n = in.read(result, pos, remaining);
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-            if (n < 0) {
-                throw new BufferUnderflowException();
-            }
-            pos += n;
-            remaining -= n;
+        byte[] result;
+        try {
+            result = in.readNBytes(length);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        if (result.length != length) {
+            throw new BufferUnderflowException();
         }
         return result;
     }

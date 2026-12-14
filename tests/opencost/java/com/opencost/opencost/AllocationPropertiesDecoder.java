@@ -105,8 +105,8 @@ public final class AllocationPropertiesDecoder implements BinDecoder<AllocationP
         if (buff.readUInt8() == 0) {
             v7 = null;
         } else {
-            int v8 = buff.readInt(); // slice length
-            v7 = new ArrayList<>(v8);
+            int v8 = buff.readLength(); // slice length
+            v7 = new ArrayList<>(ReadBuffer.initialCapacity(v8));
             for (int v9 = 0; v9 < v8; v9++) {
                 String v10;
                 if (ctx.isStringTable()) {
@@ -129,8 +129,8 @@ public final class AllocationPropertiesDecoder implements BinDecoder<AllocationP
         if (buff.readUInt8() == 0) {
             v12 = null;
         } else {
-            int v13 = buff.readInt(); // map length
-            v12 = new LinkedHashMap<>(v13);
+            int v13 = buff.readLength(); // map length
+            v12 = new LinkedHashMap<>(ReadBuffer.initialCapacity(v13));
             for (int v14 = 0; v14 < v13; v14++) {
                 String v15;
                 if (ctx.isStringTable()) {
@@ -152,8 +152,8 @@ public final class AllocationPropertiesDecoder implements BinDecoder<AllocationP
         if (buff.readUInt8() == 0) {
             v17 = null;
         } else {
-            int v18 = buff.readInt(); // map length
-            v17 = new LinkedHashMap<>(v18);
+            int v18 = buff.readLength(); // map length
+            v17 = new LinkedHashMap<>(ReadBuffer.initialCapacity(v18));
             for (int v19 = 0; v19 < v18; v19++) {
                 String v20;
                 if (ctx.isStringTable()) {

@@ -56,8 +56,8 @@ public final class AllocationSetDecoder implements BinDecoder<AllocationSet> {
         if (buff.readUInt8() == 0) {
             v0 = null;
         } else {
-            int v1 = buff.readInt(); // map length
-            v0 = new LinkedHashMap<>(v1);
+            int v1 = buff.readLength(); // map length
+            v0 = new LinkedHashMap<>(ReadBuffer.initialCapacity(v1));
             for (int v2 = 0; v2 < v1; v2++) {
                 String v3;
                 if (ctx.isStringTable()) {
@@ -80,8 +80,8 @@ public final class AllocationSetDecoder implements BinDecoder<AllocationSet> {
         if (buff.readUInt8() == 0) {
             v5 = null;
         } else {
-            int v6 = buff.readInt(); // map length
-            v5 = new LinkedHashMap<>(v6);
+            int v6 = buff.readLength(); // map length
+            v5 = new LinkedHashMap<>(ReadBuffer.initialCapacity(v6));
             for (int v7 = 0; v7 < v6; v7++) {
                 String v8;
                 if (ctx.isStringTable()) {
@@ -99,8 +99,8 @@ public final class AllocationSetDecoder implements BinDecoder<AllocationSet> {
         if (buff.readUInt8() == 0) {
             v10 = null;
         } else {
-            int v11 = buff.readInt(); // map length
-            v10 = new LinkedHashMap<>(v11);
+            int v11 = buff.readLength(); // map length
+            v10 = new LinkedHashMap<>(ReadBuffer.initialCapacity(v11));
             for (int v12 = 0; v12 < v11; v12++) {
                 String v13;
                 if (ctx.isStringTable()) {
@@ -129,8 +129,8 @@ public final class AllocationSetDecoder implements BinDecoder<AllocationSet> {
         if (buff.readUInt8() == 0) {
             v17 = null;
         } else {
-            int v18 = buff.readInt(); // slice length
-            v17 = new ArrayList<>(v18);
+            int v18 = buff.readLength(); // slice length
+            v17 = new ArrayList<>(ReadBuffer.initialCapacity(v18));
             for (int v19 = 0; v19 < v18; v19++) {
                 String v20;
                 if (ctx.isStringTable()) {
@@ -146,8 +146,8 @@ public final class AllocationSetDecoder implements BinDecoder<AllocationSet> {
         if (buff.readUInt8() == 0) {
             v21 = null;
         } else {
-            int v22 = buff.readInt(); // slice length
-            v21 = new ArrayList<>(v22);
+            int v22 = buff.readLength(); // slice length
+            v21 = new ArrayList<>(ReadBuffer.initialCapacity(v22));
             for (int v23 = 0; v23 < v22; v23++) {
                 String v24;
                 if (ctx.isStringTable()) {

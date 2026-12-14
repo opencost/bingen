@@ -59,7 +59,7 @@ public final class AllocationSetStreamer {
                 return;
             }
         } else {
-            int v0 = buff.readInt();
+            int v0 = buff.readLength();
             for (int v1 = 0; v1 < v0; v1++) {
                 String v2;
                 if (ctx.isStringTable()) {
@@ -85,7 +85,7 @@ public final class AllocationSetStreamer {
                 return;
             }
         } else {
-            int v4 = buff.readInt();
+            int v4 = buff.readLength();
             for (int v5 = 0; v5 < v4; v5++) {
                 String v6;
                 if (ctx.isStringTable()) {
@@ -106,7 +106,7 @@ public final class AllocationSetStreamer {
                 return;
             }
         } else {
-            int v8 = buff.readInt();
+            int v8 = buff.readLength();
             for (int v9 = 0; v9 < v8; v9++) {
                 String v10;
                 if (ctx.isStringTable()) {
@@ -144,7 +144,7 @@ public final class AllocationSetStreamer {
                 return;
             }
         } else {
-            int v14 = buff.readInt();
+            int v14 = buff.readLength();
             for (int v15 = 0; v15 < v14; v15++) {
                 String v16;
                 if (ctx.isStringTable()) {
@@ -163,7 +163,7 @@ public final class AllocationSetStreamer {
                 return;
             }
         } else {
-            int v17 = buff.readInt();
+            int v17 = buff.readLength();
             for (int v18 = 0; v18 < v17; v18++) {
                 String v19;
                 if (ctx.isStringTable()) {

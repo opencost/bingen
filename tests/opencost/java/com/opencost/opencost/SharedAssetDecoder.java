@@ -62,8 +62,8 @@ public final class SharedAssetDecoder implements BinDecoder<SharedAsset> {
         if (buff.readUInt8() == 0) {
             v1 = null;
         } else {
-            int v2 = buff.readInt(); // map length
-            v1 = new LinkedHashMap<>(v2);
+            int v2 = buff.readLength(); // map length
+            v1 = new LinkedHashMap<>(ReadBuffer.initialCapacity(v2));
             for (int v3 = 0; v3 < v2; v3++) {
                 String v4;
                 if (ctx.isStringTable()) {

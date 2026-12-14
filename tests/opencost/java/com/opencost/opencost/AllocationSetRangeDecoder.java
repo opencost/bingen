@@ -54,8 +54,8 @@ public final class AllocationSetRangeDecoder implements BinDecoder<AllocationSet
         if (buff.readUInt8() == 0) {
             v0 = null;
         } else {
-            int v1 = buff.readInt(); // slice length
-            v0 = new ArrayList<>(v1);
+            int v1 = buff.readLength(); // slice length
+            v0 = new ArrayList<>(ReadBuffer.initialCapacity(v1));
             for (int v2 = 0; v2 < v1; v2++) {
                 AllocationSet v3;
                 if (buff.readUInt8() == 0) {

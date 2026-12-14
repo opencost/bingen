@@ -5,6 +5,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -123,6 +124,33 @@ func TestGenerateAliasBinCodecs(t *testing.T) {
 	}
 }
 
+func TestGenerateAliasDefaultBinCodecs(t *testing.T) {
+	td := getTestDir()
+
+	err := runGenerator(filepath.Join(td, "aliasdefault"), "aliasdefault")
+	if err != nil {
+		t.Errorf("\n%s", err)
+	}
+}
+
+func TestGenerateAliasStructBinCodecs(t *testing.T) {
+	td := getTestDir()
+
+	err := runGenerator(filepath.Join(td, "aliasstruct"), "aliasstruct")
+	if err != nil {
+		t.Errorf("\n%s", err)
+	}
+}
+
+func TestGenerateAliasHookBinCodecs(t *testing.T) {
+	td := getTestDir()
+
+	err := runGenerator(filepath.Join(td, "aliashook"), "aliashook")
+	if err != nil {
+		t.Errorf("\n%s", err)
+	}
+}
+
 func TestGenerateContainerBinCodecs(t *testing.T) {
 	td := getTestDir()
 
@@ -159,6 +187,32 @@ func TestGenerateFailingBinCodecs(t *testing.T) {
 
 	if err == nil {
 		t.Errorf("Expected Failures, but completed successfully.")
+	}
+}
+
+// TestGeneratedCodecs_NoAddressOfDeref guards the generated Go against &*p (and
+// &(*p)), which staticcheck reports as SA4001: the address of a dereference
+// must be emitted as the pointer itself.
+func TestGeneratedCodecs_NoAddressOfDeref(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join(getTestDir(), "*", "*_codecs.go"))
+	if err != nil {
+		t.Fatalf("glob codecs: %v", err)
+	}
+	if len(files) == 0 {
+		t.Fatal("no generated codecs found")
+	}
+
+	addrOfDeref := regexp.MustCompile(`&\(*\*`)
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatalf("read %s: %v", file, err)
+		}
+		for i, line := range strings.Split(string(data), "\n") {
+			if addrOfDeref.MatchString(line) {
+				t.Errorf("%s:%d: address of a dereference: %s", filepath.Base(file), i+1, strings.TrimSpace(line))
+			}
+		}
 	}
 }
 

@@ -59,7 +59,7 @@ public final class AssetSetStreamer {
                 return;
             }
         } else {
-            int v0 = buff.readInt();
+            int v0 = buff.readLength();
             for (int v1 = 0; v1 < v0; v1++) {
                 String v2;
                 if (ctx.isStringTable()) {
@@ -78,7 +78,7 @@ public final class AssetSetStreamer {
                 return;
             }
         } else {
-            int v3 = buff.readInt();
+            int v3 = buff.readLength();
             for (int v4 = 0; v4 < v3; v4++) {
                 String v5;
                 if (ctx.isStringTable()) {
@@ -121,7 +121,7 @@ public final class AssetSetStreamer {
                 return;
             }
         } else {
-            int v10 = buff.readInt();
+            int v10 = buff.readLength();
             for (int v11 = 0; v11 < v10; v11++) {
                 String v12;
                 if (ctx.isStringTable()) {
@@ -140,7 +140,7 @@ public final class AssetSetStreamer {
                 return;
             }
         } else {
-            int v13 = buff.readInt();
+            int v13 = buff.readLength();
             for (int v14 = 0; v14 < v13; v14++) {
                 String v15;
                 if (ctx.isStringTable()) {

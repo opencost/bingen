@@ -14,12 +14,13 @@ package aliasnil
 import (
 	"fmt"
 	"io"
+	"iter"
 	"os"
-	"sync"
-
 	"reflect"
 	"strings"
+	"sync"
 
+	bstream "github.com/opencost/bingen/pkg/stream"
 	stringtable "github.com/opencost/bingen/pkg/table"
 	util "github.com/opencost/bingen/pkg/util"
 )
@@ -170,6 +171,33 @@ func resolveType(t string) (pkg string, name string, isPtr bool) {
 	pkg = parts[0]
 	name = parts[1]
 	return
+}
+
+//--------------------------------------------------------------------------
+//  Stream Helpers
+//--------------------------------------------------------------------------
+
+// StreamFactoryFunc is an alias for a func that creates a BingenStream implementation.
+type StreamFactoryFunc func(io.Reader) bstream.BingenStream
+
+// Generated streamable factory map for finding the specific new stream methods
+// by T type
+var streamFactoryMap map[reflect.Type]StreamFactoryFunc = map[reflect.Type]StreamFactoryFunc{
+	reflect.TypeFor[Holder](): NewHolderStream,
+}
+
+// NewStreamFor accepts an io.Reader, and returns a new BingenStream for the generic T
+// type provided _if_ it is a registered bingen type that is annotated as 'streamable'. See
+// the streamFactoryMap for generated type listings.
+func NewStreamFor[T any](reader io.Reader) (bstream.BingenStream, error) {
+	typeKey := reflect.TypeFor[T]()
+
+	factory, ok := streamFactoryMap[typeKey]
+	if !ok {
+		return nil, fmt.Errorf("the type: %s is not a registered bingen streamable type", typeKey.Name())
+	}
+
+	return factory(reader), nil
 }
 
 //--------------------------------------------------------------------------
@@ -359,24 +387,28 @@ func (target *Holder) MarshalBinaryWithContext(ctx *EncodingContext) (err error)
 
 	if ctx.IsStringTable() {
 		v0 := ctx.Table.AddOrGet(target.Name)
-		buff.WriteInt(v0)
+		buff.WriteInt(v0) // write table index
 	} else {
-		buff.WriteString(target.Name)
+		buff.WriteString(target.Name) // write string
 	}
+	// --- [begin][write][alias](Tags) ---
 	if []string(target.Tags) == nil {
-		buff.WriteUInt8(uint8(0))
+		buff.WriteUInt8(uint8(0)) // write nil byte
 	} else {
-		buff.WriteUInt8(uint8(1))
-		buff.WriteInt(len([]string(target.Tags)))
+		buff.WriteUInt8(uint8(1)) // write non-nil byte
+		// --- [begin][write][slice]([]string) ---
+		buff.WriteInt(len([]string(target.Tags))) // slice length
 		for v1 := range []string(target.Tags) {
 			if ctx.IsStringTable() {
 				v2 := ctx.Table.AddOrGet([]string(target.Tags)[v1])
-				buff.WriteInt(v2)
+				buff.WriteInt(v2) // write table index
 			} else {
-				buff.WriteString([]string(target.Tags)[v1])
+				buff.WriteString([]string(target.Tags)[v1]) // write string
 			}
 		}
+		// --- [end][write][slice]([]string) ---
 	}
+	// --- [end][write][alias](Tags) ---
 	buff.WriteInt(target.Count)
 
 	return nil
@@ -435,35 +467,142 @@ func (target *Holder) UnmarshalBinaryWithContext(ctx *DecodingContext) (err erro
 
 	var v0 string
 	if ctx.IsStringTable() {
-		v1 := buff.ReadInt()
+		v1 := buff.ReadInt() // read string index
 		v0 = ctx.Table.At(v1)
 	} else {
-		v0 = buff.ReadString()
+		v0 = buff.ReadString() // read string
 	}
 	target.Name = v0
 	var v2 Tags
+	// --- [begin][read][alias](Tags) ---
 	var v3 []string
 	if buff.ReadUInt8() == uint8(0) {
 		v3 = nil
 	} else {
-		v4 := buff.ReadInt()
+		// --- [begin][read][slice]([]string) ---
+		v4 := buff.ReadInt() // slice len
 		v3 = make([]string, v4)
 		for v5 := range v4 {
 			var v6 string
 			if ctx.IsStringTable() {
-				v7 := buff.ReadInt()
+				v7 := buff.ReadInt() // read string index
 				v6 = ctx.Table.At(v7)
 			} else {
-				v6 = buff.ReadString()
+				v6 = buff.ReadString() // read string
 			}
 			v3[v5] = v6
 		}
+		// --- [end][read][slice]([]string) ---
 	}
 	v2 = Tags(v3)
+	// --- [end][read][alias](Tags) ---
 	target.Tags = v2
 	var v8 int
 	v8 = buff.ReadInt()
 	target.Count = v8
 
 	return nil
+}
+
+//--------------------------------------------------------------------------
+//  HolderStream
+//--------------------------------------------------------------------------
+
+// HolderStream is a single use field stream for the contents of an Holder instance. Instead of creating an instance and populating
+// the fields on that instance, we provide a streaming iterator which yields (BingenFieldInfo, *BingenValue) tuples for each
+// streamable element. All slices and maps will be flattened one depth and each element streamed individually.
+type HolderStream struct {
+	reader io.Reader
+	ctx    *DecodingContext
+	err    error
+}
+
+// Closes closes the internal io.Reader used to read and parse the Holder fields.
+// This should be called once the stream is no longer needed.
+func (stream *HolderStream) Close() {
+	if closer, ok := stream.reader.(io.Closer); ok {
+		closer.Close()
+	}
+	stream.ctx.Close()
+}
+
+// Error returns an error if one occurred during the process of streaming the Holder
+// This can be checked after iterating through the Stream().
+func (stream *HolderStream) Error() error {
+	return stream.err
+}
+
+// NewHolderStream creates a new HolderStream, which uses the io.Reader data to stream all internal fields of an Holder instance
+func NewHolderStream(reader io.Reader) bstream.BingenStream {
+	ctx := NewDecodingContextFromReader(reader)
+
+	return &HolderStream{
+		ctx:    ctx,
+		reader: reader,
+	}
+}
+
+// Stream returns the iterator which will stream each field of the target type.
+func (stream *HolderStream) Stream() iter.Seq2[bstream.BingenFieldInfo, *bstream.BingenValue] {
+	return func(yield func(bstream.BingenFieldInfo, *bstream.BingenValue) bool) {
+		var fi bstream.BingenFieldInfo
+
+		ctx := stream.ctx
+		buff := ctx.Buffer
+		version := buff.ReadUInt8()
+
+		if version > DefaultCodecVersion {
+			stream.err = fmt.Errorf("Invalid Version Unmarshalling Holder. Expected %d or less, got %d", DefaultCodecVersion, version)
+			return
+		}
+
+		fi = bstream.BingenFieldInfo{
+			Type: reflect.TypeFor[string](),
+			Name: "Name",
+		}
+		var v0 string
+		if ctx.IsStringTable() {
+			v1 := buff.ReadInt() // read string index
+			v0 = ctx.Table.At(v1)
+		} else {
+			v0 = buff.ReadString() // read string
+		}
+		if !yield(fi, bstream.SingleV(v0)) {
+			return
+		}
+		fi = bstream.BingenFieldInfo{
+			Type: reflect.TypeFor[Tags](),
+			Name: "Tags",
+		}
+		if buff.ReadUInt8() == uint8(0) {
+			if !yield(fi, nil) {
+				return
+			}
+		} else {
+			// --- [begin][read][streaming-slice]([]string) ---
+			v2 := buff.ReadInt() // slice len
+			for v3 := range v2 {
+				var v4 string
+				if ctx.IsStringTable() {
+					v5 := buff.ReadInt() // read string index
+					v4 = ctx.Table.At(v5)
+				} else {
+					v4 = buff.ReadString() // read string
+				}
+				if !yield(fi, bstream.PairV(v3, v4)) {
+					return
+				}
+			}
+			// --- [end][read][streaming-slice]([]string) ---
+		}
+		fi = bstream.BingenFieldInfo{
+			Type: reflect.TypeFor[int](),
+			Name: "Count",
+		}
+		var v6 int
+		v6 = buff.ReadInt()
+		if !yield(fi, bstream.SingleV(v6)) {
+			return
+		}
+	}
 }

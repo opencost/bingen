@@ -112,11 +112,13 @@ func streamRaw(e *Emit, b StreamBackend, t types.GenType) {
 	case types.TypeAlias:
 		// An alias of a collection streams its underlying collection element by
 		// element; any other alias is fully read and yielded as a single value.
+		// Collections re-enter streamType (not streamRaw) so the underlying nil
+		// flag is consumed, mirroring encodeType/decodeInto.
 		inner := t.(*types.AliasType).Alias
 		innerCode := inner.Code()
 
 		if innerCode == types.TypeSlice || innerCode == types.TypeMap {
-			streamRaw(e, b, inner)
+			streamType(e, b, inner)
 			return
 		}
 		streamSingle(e, b, t)

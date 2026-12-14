@@ -123,8 +123,8 @@ public final class AllocationDecoder implements BinDecoder<Allocation> {
         if (buff.readUInt8() == 0) {
             v19 = null;
         } else {
-            int v20 = buff.readInt(); // map length
-            v19 = new LinkedHashMap<>(v20);
+            int v20 = buff.readLength(); // map length
+            v19 = new LinkedHashMap<>(ReadBuffer.initialCapacity(v20));
             for (int v21 = 0; v21 < v20; v21++) {
                 PVKey v22;
                 buff.readInt(); // [compatibility, unused]
