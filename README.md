@@ -4,6 +4,10 @@
 
 Binary Codec Generator for annotated structs in go.
 
+> **Wire format:** for the byte-level specification of what bingen reads and
+> writes — primitive layout, the nil-flag rule, structs, interfaces, the string
+> table, `time.Time`, and field versioning — see [docs/wire-format.md](docs/wire-format.md).
+
 ### Install
 Using an ssh-agent and git, issue a global config update:
 ```bash

@@ -6,8 +6,10 @@ package core
 
 import (
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
+
+	"github.com/opencost/bingen/internal/util"
 )
 
 // Emit accumulates generated source lines with indentation, unique variable
@@ -16,7 +18,7 @@ type Emit struct {
 	sb      strings.Builder
 	nextVar int
 	indent  int
-	imports map[string]bool
+	imports *util.Set[string]
 	err     error
 }
 
@@ -24,7 +26,7 @@ type Emit struct {
 func NewEmit(indent int) *Emit {
 	return &Emit{
 		indent:  indent,
-		imports: make(map[string]bool),
+		imports: util.NewSet[string](),
 	}
 }
 
@@ -56,7 +58,7 @@ func (e *Emit) Indented(body func()) {
 
 // Import records a required import.
 func (e *Emit) Import(imp string) {
-	e.imports[imp] = true
+	e.imports.Insert(imp)
 }
 
 // Errf records the first error encountered; later calls are ignored.
@@ -72,12 +74,8 @@ func (e *Emit) Result() (string, []string, error) {
 	if e.err != nil {
 		return "", nil, e.err
 	}
-
-	imports := make([]string, 0, len(e.imports))
-	for imp := range e.imports {
-		imports = append(imports, imp)
-	}
-	sort.Strings(imports)
+	imports := e.imports.ToSlice()
+	slices.Sort(imports)
 
 	return strings.TrimRight(e.sb.String(), "\n"), imports, nil
 }

@@ -36,7 +36,7 @@ func Generate(sourceDir string, tc types.TypeCollection, opts *Options) error {
 	// Resolve the interface implementation graph via the go type checker when any
 	// generated struct references a named interface.
 	info := &interfaceInfo{
-		Implements: map[string][]string{},
+		Implements: make(map[string][]string),
 	}
 
 	interfaces := neededInterfaces(tc)
@@ -45,7 +45,7 @@ func Generate(sourceDir string, tc types.TypeCollection, opts *Options) error {
 		if err != nil {
 			return err
 		}
-		
+
 		info = loaded
 		if err := emitInterfaces(pkgDir, opts, interfaces); err != nil {
 			return err
@@ -83,7 +83,10 @@ func Generate(sourceDir string, tc types.TypeCollection, opts *Options) error {
 // emitInterfaces writes an empty marker interface per referenced go interface.
 func emitInterfaces(pkgDir string, opts *Options, interfaces []string) error {
 	for _, name := range interfaces {
-		params := InterfaceParams{Package: opts.JavaPackage, Name: name}
+		params := InterfaceParams{
+			Package: opts.JavaPackage,
+			Name:    name,
+		}
 		if err := writeFile(filepath.Join(pkgDir, name+".java"), InterfaceTemplate, params); err != nil {
 			return err
 		}

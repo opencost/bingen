@@ -186,14 +186,14 @@ func (j *JavaBackend) ReadString(e *core.Emit, t types.GenType, v string) {
 }
 
 func (j *JavaBackend) ReadSlice(e *core.Emit, t *types.SliceType, v string, readElem func() string) {
-	e.Import("java.util.ArrayList")
-	e.Import("java.util.List")
+	e.Import(JavaListImplType)
+	e.Import(JavaListType)
 
 	lenVar := e.NextVar()
 	idx := e.NextVar()
 
 	e.Linef("int %s = buff.readInt(); // slice length", lenVar)
-	e.Linef("%s = new ArrayList<>(%s);", v, lenVar)
+	e.Linef("%s = new %s<>(%s);", v, toShortTypeName(JavaListImplType), lenVar)
 	e.Linef("for (int %s = 0; %s < %s; %s++) {", idx, idx, lenVar, idx)
 	e.Indented(func() {
 		e.Linef("%s.add(%s);", v, readElem())
@@ -202,14 +202,14 @@ func (j *JavaBackend) ReadSlice(e *core.Emit, t *types.SliceType, v string, read
 }
 
 func (j *JavaBackend) ReadMap(e *core.Emit, t *types.MapType, v string, readPair func() (key, value string)) {
-	e.Import("java.util.LinkedHashMap")
-	e.Import("java.util.Map")
+	e.Import(JavaMapImplType)
+	e.Import(JavaMapType)
 
 	lenVar := e.NextVar()
 	idx := e.NextVar()
 
 	e.Linef("int %s = buff.readInt(); // map length", lenVar)
-	e.Linef("%s = new LinkedHashMap<>(%s);", v, lenVar)
+	e.Linef("%s = new %s<>(%s);", v, toShortTypeName(JavaMapImplType), lenVar)
 	e.Linef("for (int %s = 0; %s < %s; %s++) {", idx, idx, lenVar, idx)
 	e.Indented(func() {
 		key, value := readPair()

@@ -35,6 +35,18 @@ func TestJavaType_Primitives(t *testing.T) {
 	}
 }
 
+func TestShortTypeName(t *testing.T) {
+	arrayList := toShortTypeName(JavaListImplType)
+	if arrayList != "ArrayList" {
+		t.Fatalf("expected ArrayList, got: %s", arrayList)
+	}
+
+	foo := toShortTypeName("Foo")
+	if foo != "Foo" {
+		t.Fatalf("expected Foo, got: %s", foo)
+	}
+}
+
 func TestJavaType_PointerBoxes(t *testing.T) {
 	if got := JavaType(basic(types.TypeInt).CreatePtr()); got != "Integer" {
 		t.Errorf("JavaType(*int) = %q, want Integer", got)

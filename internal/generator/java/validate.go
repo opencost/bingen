@@ -3,6 +3,8 @@ package java
 import (
 	"fmt"
 	"strings"
+
+	"github.com/opencost/bingen/internal/util"
 )
 
 var javaReserved []string = []string{
@@ -64,14 +66,7 @@ var javaReserved []string = []string{
 
 // javaReservedWords are the Java keywords (and literals) that may not appear as
 // a package segment.
-var javaReservedWords map[string]bool
-
-func init() {
-	javaReservedWords = make(map[string]bool, len(javaReserved))
-	for _, word := range javaReserved {
-		javaReservedWords[word] = true
-	}
-}
+var javaReservedWords *util.Set[string] = util.NewSetFromSlice(javaReserved)
 
 // validateJavaPackage ensures every segment is a legal Java identifier that is
 // not a reserved word.
@@ -80,7 +75,7 @@ func validateJavaPackage(pkg string) error {
 		if !isJavaIdentifier(seg) {
 			return fmt.Errorf("segment %q is not a valid java identifier", seg)
 		}
-		if javaReservedWords[seg] {
+		if javaReservedWords.Has(seg) {
 			return fmt.Errorf("segment %q is a reserved word", seg)
 		}
 	}

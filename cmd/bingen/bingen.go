@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/opencost/bingen/internal/generator/golang"
@@ -25,6 +26,7 @@ func (o optionFlag) String() string {
 	for k, v := range o {
 		pairs = append(pairs, fmt.Sprintf("%s=%s", k, v))
 	}
+	slices.Sort(pairs)
 	return strings.Join(pairs, ",")
 }
 

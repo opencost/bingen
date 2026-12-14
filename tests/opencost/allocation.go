@@ -2,7 +2,7 @@ package opencost
 
 import (
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -671,9 +671,7 @@ func (as *AllocationSet) AggregateBy(aggregateBy []string, options *AllocationAg
 	// It's possible that no more un-shared, non-idle, non-external allocations
 	// remain at this point. This always results in an emptySet, so return early.
 	if len(as.allocations) == 0 {
-		emptySet := &AllocationSet{
-			Window: as.Window.Clone(),
-		}
+		emptySet := new(AllocationSet)
 		as.allocations = emptySet.allocations
 		return nil
 	}
@@ -759,7 +757,7 @@ func (as *AllocationSet) AggregateBy(aggregateBy []string, options *AllocationAg
 			hours := as.Resolution().Hours()
 
 			// If set ends in the future, adjust hours accordingly
-			diff := time.Now().Sub(as.End())
+			diff := time.Since(as.End())
 			if diff < 0.0 {
 				hours += diff.Hours()
 			}
@@ -1261,7 +1259,7 @@ func (a *Allocation) generateKey(aggregateBy []string) string {
 			names = append(names, a.Properties.Container)
 		case agg == AllocationServiceProp:
 			services := a.Properties.Services
-			if services == nil || len(services) == 0 {
+			if len(services) == 0 {
 				// Indicate that allocation has no services
 				names = append(names, UnallocatedSuffix)
 			} else {
@@ -1288,7 +1286,7 @@ func (a *Allocation) generateKey(aggregateBy []string) string {
 				}
 				// resolve arbitrary ordering. e.g., app=app0/env=env0 is the same agg as env=env0/app=app0
 				if len(labelNames) > 1 {
-					sort.Strings(labelNames)
+					slices.Sort(labelNames)
 				}
 				unallocatedSuffixIndex := indexOf(UnallocatedSuffix, labelNames)
 				// suffix should be at index 0 if it exists b/c of underscores
@@ -1316,7 +1314,7 @@ func (a *Allocation) generateKey(aggregateBy []string) string {
 				}
 				// resolve arbitrary ordering. e.g., app=app0/env=env0 is the same agg as env=env0/app=app0
 				if len(annotationNames) > 1 {
-					sort.Strings(annotationNames)
+					slices.Sort(annotationNames)
 				}
 				unallocatedSuffixIndex := indexOf(UnallocatedSuffix, annotationNames)
 				// suffix should be at index 0 if it exists b/c of underscores
@@ -1817,7 +1815,7 @@ func (as *AllocationSet) IsEmpty() bool {
 
 	as.RLock()
 	defer as.RUnlock()
-	return as.allocations == nil || len(as.allocations) == 0
+	return len(as.allocations) == 0
 }
 
 // Length returns the number of Allocations in the set
@@ -2131,7 +2129,7 @@ func (asr *AllocationSetRange) Length() int {
 // MarshalJSON JSON-encodes the range
 func (asr *AllocationSetRange) MarshalJSON() ([]byte, error) {
 	asr.RLock()
-	asr.RUnlock()
+	defer asr.RUnlock()
 	return json.Marshal(asr.allocations)
 }
 

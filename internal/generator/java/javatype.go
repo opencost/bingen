@@ -1,12 +1,29 @@
 package java
 
 import (
-	"sort"
+	"slices"
 	"strings"
 	"unicode"
 
 	"github.com/opencost/bingen/internal/types"
+	"github.com/opencost/bingen/internal/util"
 )
+
+const (
+	JavaListType     = "java.util.List"
+	JavaListImplType = "java.util.ArrayList"
+	JavaMapType      = "java.util.Map"
+	JavaMapImplType  = "java.util.LinkedHashMap"
+)
+
+// returns the type name, omitting the package qualifier.
+func toShortTypeName(typ string) string {
+	dotIdx := strings.LastIndex(typ, ".")
+	if dotIdx < 0 {
+		return typ
+	}
+	return typ[dotIdx+1:]
+}
 
 // primitiveInfo holds the Java syntax for a primitive IR type: the unboxed and
 // boxed type names and the ReadBuffer/WriteBuffer method suffixes. Unsigned
@@ -111,40 +128,37 @@ func JavaFieldName(goName string) string {
 	runes := []rune(goName)
 	runes[0] = unicode.ToLower(runes[0])
 	name := string(runes)
-	if javaReservedWords[name] {
+	if javaReservedWords.Has(name) {
 		return name + "_"
 	}
 	return name
 }
 
 // requiredImports returns the sorted set of imports required by the struct's
-// fields: java.util collections and any external-type imports (ie:  java.time),
-// recursing into nested element types.
+// fields: java.util collections and any external-type imports recursing into
+// nested element types.
 func requiredImports(st *types.StructType) []string {
-	need := make(map[string]bool)
+	need := util.NewSet[string]()
 
 	for _, f := range st.Fields {
 		types.WalkType(f.Type, func(t types.GenType) {
 			switch t.Code() {
 			case types.TypeSlice:
-				need["java.util.List"] = true
+				need.Insert(JavaListType)
 			case types.TypeMap:
-				need["java.util.Map"] = true
+				need.Insert(JavaMapType)
 			case types.TypeReference:
 				if ext, ok := externalTypes[t.Name()]; ok {
 					for _, imp := range ext.typeImports {
-						need[imp] = true
+						need.Insert(imp)
 					}
 				}
 			}
 		})
 	}
 
-	out := make([]string, 0, len(need))
-	for imp := range need {
-		out = append(out, imp)
-	}
-	sort.Strings(out)
+	out := need.ToSlice()
+	slices.Sort(out)
 
 	return out
 }

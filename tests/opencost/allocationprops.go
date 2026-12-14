@@ -2,7 +2,7 @@ package opencost
 
 import (
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -186,8 +186,8 @@ func (p *AllocationProperties) Equal(that *AllocationProperties) bool {
 	pServices := p.Services
 	thatServices := that.Services
 	if len(pServices) == len(thatServices) {
-		sort.Strings(pServices)
-		sort.Strings(thatServices)
+		slices.Sort(pServices)
+		slices.Sort(thatServices)
 		for i, pv := range pServices {
 			tv := thatServices[i]
 			if tv != pv {

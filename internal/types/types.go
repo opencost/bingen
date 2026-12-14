@@ -6,7 +6,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -468,7 +468,7 @@ func (tc *typeCollector) Imports() []string {
 	}
 	// go/format reorders the import block in generated *_codecs.go; this sort
 	// only stabilizes tc.Imports() for callers/tests, not final file layout.
-	sort.Strings(im)
+	slices.Sort(im)
 	return im
 }
 
@@ -792,7 +792,7 @@ func LoadTypes(dir string, pkg string, defaultVersion uint8) (TypeCollection, er
 	for k := range packages {
 		pkgNames = append(pkgNames, k)
 	}
-	sort.Strings(pkgNames)
+	slices.Sort(pkgNames)
 
 	for _, k := range pkgNames {
 		v := packages[k]
@@ -802,7 +802,7 @@ func LoadTypes(dir string, pkg string, defaultVersion uint8) (TypeCollection, er
 		for kk := range v.Files {
 			fileNames = append(fileNames, kk)
 		}
-		sort.Strings(fileNames)
+		slices.Sort(fileNames)
 
 		for _, kk := range fileNames {
 			file := v.Files[kk]

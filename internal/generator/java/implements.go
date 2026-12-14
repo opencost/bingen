@@ -3,9 +3,10 @@ package java
 import (
 	"fmt"
 	"go/types"
-	"sort"
+	"slices"
 
 	bingentypes "github.com/opencost/bingen/internal/types"
+	"github.com/opencost/bingen/internal/util"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -32,7 +33,7 @@ func (ii *interfaceInfo) wireName(structName string) string {
 // any generated struct field (recursing through slices, maps, and aliases). The
 // empty interface{} is excluded; it maps to Object and needs no marker type.
 func neededInterfaces(tc bingentypes.TypeCollection) []string {
-	found := make(map[string]bool)
+	found := util.NewSet[string]()
 
 	for _, t := range tc.Types() {
 		st, ok := t.(*bingentypes.StructType)
@@ -43,18 +44,15 @@ func neededInterfaces(tc bingentypes.TypeCollection) []string {
 			bingentypes.WalkType(f.Type, func(gt bingentypes.GenType) {
 				if gt.Code() == bingentypes.TypeInterface {
 					if name := gt.Name(); name != "interface{}" {
-						found[name] = true
+						found.Insert(name)
 					}
 				}
 			})
 		}
 	}
 
-	out := make([]string, 0, len(found))
-	for name := range found {
-		out = append(out, name)
-	}
-	sort.Strings(out)
+	out := found.ToSlice()
+	slices.Sort(out)
 	return out
 }
 
@@ -67,7 +65,7 @@ func structNames(tc bingentypes.TypeCollection) []string {
 			names = append(names, st.Name())
 		}
 	}
-	sort.Strings(names)
+	slices.Sort(names)
 	return names
 }
 
@@ -125,7 +123,7 @@ func loadInterfaceInfo(sourceDir string, structs []string, interfaces []string) 
 			}
 		}
 		if len(satisfied) > 0 {
-			sort.Strings(satisfied)
+			slices.Sort(satisfied)
 			implements[structName] = satisfied
 		}
 	}
