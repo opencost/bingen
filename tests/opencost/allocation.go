@@ -671,7 +671,9 @@ func (as *AllocationSet) AggregateBy(aggregateBy []string, options *AllocationAg
 	// It's possible that no more un-shared, non-idle, non-external allocations
 	// remain at this point. This always results in an emptySet, so return early.
 	if len(as.allocations) == 0 {
-		emptySet := new(AllocationSet)
+emptySet := &AllocationSet{
+		Window: as.Window.Clone(),
+	}
 		as.allocations = emptySet.allocations
 		return nil
 	}
