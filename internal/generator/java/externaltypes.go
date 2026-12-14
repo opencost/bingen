@@ -10,7 +10,7 @@ type externalType struct {
 	runtimeClass string   // codec class in the runtime package, ie:  "GoTime"
 }
 
-// externalTypes maps a go reference type name (as it appears in the IR, ie: 
+// externalTypes maps a go reference type name (as it appears in the IR, ie:
 // "time.Time") to its Java handling. User-defined external types are not yet
 // registrable here; that needs a config surface analogous to @bingen:import.
 var externalTypes = map[string]externalType{
