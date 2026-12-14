@@ -10,6 +10,9 @@
 
 package {{ .RuntimePackage }};
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Pre-loaded string table providing index-based lookup, mirroring the go
  * slice-backed reader.
@@ -27,12 +30,12 @@ public final class StringTableReader {
      * which must be positioned immediately after the {@code BGST} tag.
      */
     public static StringTableReader from(ReadBuffer buff) {
-        int count = buff.readInt();
-        String[] table = new String[count];
+        int count = buff.readLength();
+        List<String> table = new ArrayList<>(ReadBuffer.initialCapacity(count));
         for (int i = 0; i < count; i++) {
-            table[i] = buff.readString();
+            table.add(buff.readString());
         }
-        return new StringTableReader(table);
+        return new StringTableReader(table.toArray(String[]::new));
     }
 
     /** 

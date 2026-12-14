@@ -34,6 +34,12 @@ public final class ReadBuffer {
      */
     private static final int MAX_INITIAL_CAPACITY = 1024;
 
+    /**
+     * The first allocation when reading a byte run; larger runs double from here
+     * as their bytes arrive.
+     */
+    private static final int READ_CHUNK = 16384;
+
     private final InputStream in;
 
     private ReadBuffer(InputStream in) {
@@ -195,19 +201,31 @@ public final class ReadBuffer {
     }
 
     /**
-     * Reads exactly {@code length} bytes from the buffer. Memory is allocated as
-     * the bytes arrive, not up front, so a hostile length cannot force a large
-     * allocation; a short input throws {@link BufferUnderflowException}.
+     * Reads exactly {@code length} bytes from the buffer. Storage starts at one
+     * chunk and doubles only as bytes arrive, so memory tracks the input actually
+     * received, never the length the wire claims; a short input throws
+     * {@link BufferUnderflowException}.
      */
     public byte[] readBytes(int length) {
-        byte[] result;
-        try {
-            result = in.readNBytes(length);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+        if (length < 0) {
+            throw new IllegalArgumentException("bingen: negative byte count " + length);
         }
-        if (result.length != length) {
-            throw new BufferUnderflowException();
+        byte[] result = new byte[Math.min(length, READ_CHUNK)];
+        int pos = 0;
+        while (pos < length) {
+            if (pos == result.length) {
+                result = Arrays.copyOf(result, (int) Math.min(length, 2L * result.length));
+            }
+            int n;
+            try {
+                n = in.read(result, pos, result.length - pos);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            if (n < 0) {
+                throw new BufferUnderflowException();
+            }
+            pos += n;
         }
         return result;
     }

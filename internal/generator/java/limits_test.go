@@ -57,6 +57,7 @@ import com.bingen.ReadBuffer;
 import com.bingen.WriteBuffer;
 import java.io.ByteArrayInputStream;
 import java.nio.BufferUnderflowException;
+import java.nio.charset.StandardCharsets;
 
 public class HostileMain {
     interface Decode {
@@ -89,6 +90,50 @@ public class HostileMain {
         return wb;
     }
 
+    // a mark-supporting stream (so ReadBuffer uses it directly) whose
+    // readNBytes(int) allocates the requested length up front, as the
+    // InputStream contract permits
+    static final class EagerStream extends ByteArrayInputStream {
+        EagerStream(byte[] data) {
+            super(data);
+        }
+
+        @Override
+        public byte[] readNBytes(int len) {
+            byte[] b = new byte[len];
+            int n = readNBytes(b, 0, len);
+            return java.util.Arrays.copyOf(b, n);
+        }
+    }
+
+    // returns at most a few bytes per read, exercising partial reads
+    static final class TrickleStream extends ByteArrayInputStream {
+        TrickleStream(byte[] data) {
+            super(data);
+        }
+
+        @Override
+        public synchronized int read(byte[] b, int off, int len) {
+            return super.read(b, off, Math.min(len, 7));
+        }
+    }
+
+    static void check(String name, boolean ok) {
+        if (ok) {
+            System.out.println("ok   " + name);
+        } else {
+            System.out.println("FAIL " + name);
+            failures++;
+        }
+    }
+
+    static byte[] stringTable(int count) {
+        WriteBuffer wb = WriteBuffer.create();
+        wb.writeBytes("BGST".getBytes(StandardCharsets.US_ASCII));
+        wb.writeInt(count);
+        return wb.bytes();
+    }
+
     static byte[] time(int length, byte[] blob) {
         WriteBuffer wb = WriteBuffer.create();
         wb.writeUInt8(1); // version
@@ -104,6 +149,25 @@ public class HostileMain {
             () -> ReadBuffer.fromBytes(new byte[4]).readBytes(huge));
         expect("readBytes/stream", BufferUnderflowException.class,
             () -> ReadBuffer.fromStream(new ByteArrayInputStream(new byte[4])).readBytes(huge));
+        expect("readBytes/eager-stream", BufferUnderflowException.class,
+            () -> ReadBuffer.fromStream(new EagerStream(new byte[4])).readBytes(huge));
+
+        // real data across the first-chunk boundary is read back exactly
+        for (int size : new int[] {0, 1, 16383, 16384, 16385, 100003}) {
+            byte[] data = new byte[size];
+            for (int i = 0; i < size; i++) {
+                data[i] = (byte) (i * 31);
+            }
+            check("readBytes/exact-" + size,
+                java.util.Arrays.equals(ReadBuffer.fromBytes(data).readBytes(size), data));
+            check("readBytes/trickle-" + size,
+                java.util.Arrays.equals(ReadBuffer.fromStream(new TrickleStream(data)).readBytes(size), data));
+        }
+
+        expect("stringTable/huge", BufferUnderflowException.class,
+            () -> ListHolderDecoder.fromBytes(stringTable(huge)));
+        expect("stringTable/negative", IllegalStateException.class,
+            () -> ListHolderDecoder.fromBytes(stringTable(-1)));
 
         expect("slice/huge", BufferUnderflowException.class,
             () -> ListHolderDecoder.fromBytes(collection(huge).bytes()));
