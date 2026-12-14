@@ -1,8 +1,7 @@
 {{/*
 	Unmarshaller method skeleton. The field-decoding body ({{ .Body }}) is
 	produced by the core Go backend (internal/generator/gobackend.go via
-	internal/generator/core), so the read* sub-templates that previously lived
-	here have been retired now that the streamer is also on the core.
+	internal/generator/core).
 */}}
 // UnmarshalBinary uses the data passed byte array to set all the internal properties of
 // the {{ .Type.Name }} type
