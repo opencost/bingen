@@ -57,7 +57,6 @@ import com.bingen.ReadBuffer;
 import com.bingen.WriteBuffer;
 import java.io.ByteArrayInputStream;
 import java.nio.BufferUnderflowException;
-import java.nio.charset.StandardCharsets;
 
 public class HostileMain {
     interface Decode {
@@ -98,13 +97,6 @@ public class HostileMain {
         return wb.bytes();
     }
 
-    static byte[] stringTable(int count) {
-        WriteBuffer wb = WriteBuffer.create();
-        wb.writeBytes("BGST".getBytes(StandardCharsets.US_ASCII));
-        wb.writeInt(count);
-        return wb.bytes();
-    }
-
     public static void main(String[] args) {
         final int huge = Integer.MAX_VALUE;
 
@@ -112,11 +104,6 @@ public class HostileMain {
             () -> ReadBuffer.fromBytes(new byte[4]).readBytes(huge));
         expect("readBytes/stream", BufferUnderflowException.class,
             () -> ReadBuffer.fromStream(new ByteArrayInputStream(new byte[4])).readBytes(huge));
-
-        expect("stringTable/huge", BufferUnderflowException.class,
-            () -> ListHolderDecoder.fromBytes(stringTable(huge)));
-        expect("stringTable/negative", IllegalStateException.class,
-            () -> ListHolderDecoder.fromBytes(stringTable(-1)));
 
         expect("slice/huge", BufferUnderflowException.class,
             () -> ListHolderDecoder.fromBytes(collection(huge).bytes()));

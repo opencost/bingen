@@ -35,15 +35,15 @@ public final class StringTableReader {
         return new StringTableReader(table);
     }
 
-    /**
-     * Returns the string at {@code index}.
+    /** 
+     * Returns the string at {@code index}. 
      */
     public String at(int index) {
         return table[index];
     }
 
-    /**
-     * Returns the number of strings in the table.
+    /** 
+     * Returns the number of strings in the table. 
      */
     public int len() {
         return table.length;
