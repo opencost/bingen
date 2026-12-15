@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	bstream "github.com/opencost/bingen/pkg/stream"
 	"github.com/opencost/bingen/pkg/util"
+	"github.com/opencost/bingen/tests/aliasdefault"
 	"github.com/opencost/bingen/tests/streamfeed"
 )
 
@@ -156,13 +158,12 @@ func TestRuntimeBufferParity(t *testing.T) {
 	t.Logf("%s", string(out))
 }
 
-// goStreamSeq streams data with the generated go streamer and returns the same
-// canonical representation the Java harness produces.
-func goStreamSeq(data []byte) []string {
-	var seq []string
-	stream := streamfeed.NewFeedStream(bytes.NewReader(data))
+// goStreamSeq drains stream and returns the same canonical representation the
+// Java harness produces: one "field\tindex\tvalue" line per yield.
+func goStreamSeq(stream bstream.BingenStream) []string {
 	defer stream.Close()
 
+	var seq []string
 	for fi, v := range stream.Stream() {
 		switch {
 		case v == nil:
@@ -176,13 +177,13 @@ func goStreamSeq(data []byte) []string {
 	return seq
 }
 
-// TestStreaming_GoJavaParity feeds identical encoded bytes to the Go and Java
-// streamers and asserts they yield the same (field, index, value) sequence,
-// proving the Java streamer reads the wire format exactly like Go's.
-func TestStreaming_GoJavaParity(t *testing.T) {
-	// streamSeqHarness streams the go-encoded bytes with the generated Java push
-	// streamer and writes one canonical "field\tindex\tvalue" line per yield.
-	const streamSeqHarness = `import com.opencost.streamfeed.FeedStreamer;
+// streamSeqHarness returns a Java program that streams the bytes in args[0]
+// with the given generated push streamer and writes one canonical
+// "field\tindex\tvalue" line per yield to args[1]. A nil value prints as
+// <nil>, distinct from a present value holding null.
+func streamSeqHarness(streamerClass string) string {
+	simple := streamerClass[strings.LastIndex(streamerClass, ".")+1:]
+	return fmt.Sprintf(`import %s;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -192,7 +193,7 @@ public final class StreamSeqMain {
     public static void main(String[] args) throws Exception {
         byte[] data = Files.readAllBytes(Path.of(args[0]));
         List<String> seq = new ArrayList<>();
-        FeedStreamer.stream(data, (fi, v) -> {
+        %s.stream(data, (fi, v) -> {
             String line;
             if (v == null) {
                 line = fi.name() + "\t\t<nil>";
@@ -207,21 +208,48 @@ public final class StreamSeqMain {
         Files.writeString(Path.of(args[1]), String.join("\n", seq));
     }
 }
-`
+`, streamerClass, simple)
+}
 
-	const goPackage = "streamfeed"
+// assertStreamParity streams data with the generated Java streamerClass for
+// goPackage and with goStream, failing unless both yield the same sequence.
+// It returns that sequence for further checks.
+func assertStreamParity(t *testing.T, goPackage, streamerClass string, data []byte, goStream bstream.BingenStream) string {
+	t.Helper()
+
 	const harnessName = "StreamSeqMain"
 
-	checkJava(t)
-
-	javaMain := &javaSource{
+	dir := buildJavaTest(t, goPackage, &javaSource{
 		FileName: harnessName,
-		Source:   streamSeqHarness,
+		Source:   streamSeqHarness(streamerClass),
+	})
+
+	if err := os.WriteFile(filepath.Join(dir, "in.bin"), data, 0o600); err != nil {
+		t.Fatalf("writing in.bin: %v", err)
 	}
 
-	dir := buildJavaTest(t, goPackage, javaMain)
-	inPath := filepath.Join(dir, "feed.bin")
-	seqPath := filepath.Join(dir, "javaseq.txt")
+	o, err := runJavaTest(t, dir, harnessName, "in.bin", "javaseq.txt")
+	if err != nil {
+		t.Fatalf("%s failed: %v\n%s", harnessName, err, o)
+	}
+
+	javaSeq, err := os.ReadFile(filepath.Join(dir, "javaseq.txt"))
+	if err != nil {
+		t.Fatalf("reading java sequence: %v", err)
+	}
+
+	goSeq := strings.Join(goStreamSeq(goStream), "\n")
+	if goSeq != string(javaSeq) {
+		t.Fatalf("stream sequence mismatch:\n go:\n%s\n java:\n%s", goSeq, javaSeq)
+	}
+	return goSeq
+}
+
+// TestStreaming_GoJavaParity feeds identical encoded bytes to the Go and Java
+// streamers and asserts they yield the same (field, index, value) sequence,
+// proving the Java streamer reads the wire format exactly like Go's.
+func TestStreaming_GoJavaParity(t *testing.T) {
+	checkJava(t)
 
 	feed := &streamfeed.Feed{
 		Name:  "news",
@@ -234,27 +262,33 @@ public final class StreamSeqMain {
 		t.Fatalf("MarshalBinary: %v", err)
 	}
 
-	if err := os.WriteFile(inPath, data, 0o600); err != nil {
-		t.Fatalf("writing feed.bin: %v", err)
-	}
-
-	o, err := runJavaTest(t, dir, harnessName, "feed.bin", "javaseq.txt")
-	if err != nil {
-		t.Fatalf("StreamSeqMain failed: %v\n%s", err, o)
-	}
-
-	javaSeq, err := os.ReadFile(seqPath)
-	if err != nil {
-		t.Fatalf("reading java sequence: %v", err)
-	}
-
-	goSeq := strings.Join(goStreamSeq(data), "\n")
-	if goSeq != string(javaSeq) {
-		t.Fatalf("stream sequence mismatch:\n go:\n%s\n java:\n%s", goSeq, javaSeq)
-	}
+	goSeq := assertStreamParity(t, "streamfeed", "com.opencost.streamfeed.FeedStreamer",
+		data, streamfeed.NewFeedStream(bytes.NewReader(data)))
 
 	// Sanity: the sequence must actually contain the flattened elements.
 	if !strings.Contains(goSeq, "Tags\t0\ta") || !strings.Contains(goSeq, "Meta\tk") {
 		t.Fatalf("unexpected sequence content:\n%s", goSeq)
+	}
+}
+
+// TestStreaming_GoJavaParity_AliasDefaults streams a version 1 payload through
+// the version 2 Holder streamer in Go and Java. Every alias-typed field takes
+// its default; an alias of a slice, map, or pointer must yield a nil value
+// (<nil>), not a present value holding null, exactly as Go does.
+func TestStreaming_GoJavaParity_AliasDefaults(t *testing.T) {
+	checkJava(t)
+
+	data, err := (&aliasdefault.LegacyHolder{Name: "h"}).MarshalBinary()
+	if err != nil {
+		t.Fatalf("MarshalBinary: %v", err)
+	}
+
+	goSeq := assertStreamParity(t, "aliasdefault", "com.opencost.aliasdefault.HolderStreamer",
+		data, aliasdefault.NewHolderStream(bytes.NewReader(data)))
+
+	for _, field := range []string{"Tags", "Attrs", "Ptr"} {
+		if !strings.Contains(goSeq, field+"\t\t<nil>") {
+			t.Fatalf("%s: want a nil value in:\n%s", field, goSeq)
+		}
 	}
 }

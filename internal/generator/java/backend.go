@@ -298,7 +298,8 @@ func (j *JavaBackend) StreamMap(e *core.Emit, t *types.MapType, body func()) {
 }
 
 func (j *JavaBackend) StreamDefault(e *core.Emit, t types.GenType, opts *types.FieldOpts) {
-	if t.IsNilable() {
+	// classify an alias by its underlying type, so it yields what that type would
+	if t.IsNilable() || types.Underlying(t).IsNilable() {
 		j.YieldNil(e)
 		return
 	}

@@ -284,7 +284,7 @@ func (g *GoBackend) EncodeAlias(e *core.Emit, at *types.AliasType, target string
 	var casted string
 	if at.Alias.IsPtr() {
 		casted = fmt.Sprintf("((%s)(%s))", at.Alias.TypeName(), inner)
-	} else if u := underlying(at.Alias); !u.IsPtr() && (u.Code() == types.TypeStruct || u.Code() == types.TypeReference) {
+	} else if u := types.Underlying(at.Alias); !u.IsPtr() && (u.Code() == types.TypeStruct || u.Code() == types.TypeReference) {
 		// a struct (or external type) marshals through a pointer receiver, and its
 		// preprocess hook must modify the original: convert through a pointer so
 		// the result stays addressable and shares the original's memory
@@ -578,7 +578,7 @@ func (g *GoBackend) StreamMap(e *core.Emit, t *types.MapType, body func()) {
 
 func (g *GoBackend) StreamDefault(e *core.Emit, t types.GenType, opts *types.FieldOpts) {
 	// classify an alias by its underlying type, so it yields what that type would
-	u := underlying(t)
+	u := types.Underlying(t)
 	if t.IsNilable() || u.IsNilable() {
 		g.YieldNil(e)
 		return
@@ -615,16 +615,4 @@ func addressOf(x string) string {
 		}
 	}
 	return "&" + x
-}
-
-// underlying follows a chain of aliases to the first non-alias type. It does not
-// carry over t's own pointer-ness, so callers check t.IsNilable() separately.
-func underlying(t types.GenType) types.GenType {
-	for {
-		at, ok := t.(*types.AliasType)
-		if !ok {
-			return t
-		}
-		t = at.Alias
-	}
 }

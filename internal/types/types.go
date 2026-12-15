@@ -345,6 +345,18 @@ func (at *AliasType) CreatePtr() GenType {
 	}
 }
 
+// Underlying follows a chain of aliases to the first non-alias type. It does not
+// carry over t's own pointer-ness, so callers check t.IsNilable() separately.
+func Underlying(t GenType) GenType {
+	for {
+		at, ok := t.(*AliasType)
+		if !ok {
+			return t
+		}
+		t = at.Alias
+	}
+}
+
 // InterfaceType represents an interface
 type InterfaceType struct {
 	*BasicType
