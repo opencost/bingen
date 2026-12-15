@@ -24,24 +24,8 @@ jobs:
         with:
           go-version: stable
 
-      - name: Check for existing open PRs
-        id: check-existing-prs
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          EXISTING_PRS=$(gh pr list --label "go-version-update" --state open --json number,title,url)
-          if [ "$(echo "$EXISTING_PRS" | jq 'length')" -gt 0 ]; then
-            echo "Found existing open PR(s) with go-version-update label:"
-            echo "$EXISTING_PRS" | jq -r '.[] | "  - #\(.number): \(.title) (\(.url))"'
-            echo "skip_update=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No existing open PRs found, proceeding with update check"
-            echo "skip_update=false" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Get current Go version from go.mod
         id: current-version
-        if: steps.check-existing-prs.outputs.skip_update == 'false'
         run: |
           CURRENT_VERSION=$(awk '/^go / { print $2 }' go.mod)
           echo "current_version=$CURRENT_VERSION" >> "$GITHUB_OUTPUT"
@@ -49,7 +33,6 @@ jobs:
 
       - name: Get latest stable Go version
         id: latest-version
-        if: steps.check-existing-prs.outputs.skip_update == 'false'
         run: |
           LATEST_VERSION=$(curl -sL https://go.dev/dl/?mode=json | jq -r '[.[] | select(.stable == true)][0].version')
           echo "latest_version=$LATEST_VERSION" >> "$GITHUB_OUTPUT"
@@ -57,7 +40,6 @@ jobs:
 
       - name: Compare versions
         id: version-check
-        if: steps.check-existing-prs.outputs.skip_update == 'false'
         run: |
           CURRENT_VERSION="${{ steps.current-version.outputs.current_version }}"
           LATEST_VERSION="${{ steps.latest-version.outputs.latest_version }}"
@@ -78,7 +60,7 @@ jobs:
           fi
 
       - name: Update go.mod with new Go version
-        if: steps.check-existing-prs.outputs.skip_update == 'false' && steps.version-check.outputs.update_needed == 'true'
+        if: steps.version-check.outputs.update_needed == 'true'
         run: |
           NEW_VERSION="$(echo "${{ steps.version-check.outputs.new_version }}" | sed 's/^go//')"
           sed -i.bak "s/^go .*/go $NEW_VERSION/" go.mod
@@ -86,14 +68,14 @@ jobs:
           echo "Updated go.mod to use Go version: $NEW_VERSION"
 
       - name: Run go mod tidy
-        if: steps.check-existing-prs.outputs.skip_update == 'false' && steps.version-check.outputs.update_needed == 'true'
+        if: steps.version-check.outputs.update_needed == 'true'
         run: go mod tidy
 
       # golangci-lint refuses to lint code targeting a newer Go than the one
       # its binary was built with, so bump it alongside go.mod.
       - name: Update golangci-lint version
         id: golangci-lint-version
-        if: steps.check-existing-prs.outputs.skip_update == 'false' && steps.version-check.outputs.update_needed == 'true'
+        if: steps.version-check.outputs.update_needed == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -110,7 +92,7 @@ jobs:
 
       - name: Check for changes
         id: changes
-        if: steps.check-existing-prs.outputs.skip_update == 'false' && steps.version-check.outputs.update_needed == 'true'
+        if: steps.version-check.outputs.update_needed == 'true'
         run: |
           if [ -z "$(git status --porcelain)" ]; then
             echo "No changes detected, skipping PR creation"
@@ -120,8 +102,13 @@ jobs:
             echo "skip_pr=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # No skip when an update PR is already open: create-pull-request
+      # force-updates the fixed branch and the open PR's title and body, so a
+      # later run refreshes the pending PR with a newer Go patch or a
+      # golangci-lint release that supports it. Manual commits pushed to
+      # chore/update-go-version are overwritten on the next run.
       - name: Create pull request
-        if: steps.check-existing-prs.outputs.skip_update == 'false' && steps.version-check.outputs.update_needed == 'true' && steps.changes.outputs.skip_pr == 'false'
+        if: steps.version-check.outputs.update_needed == 'true' && steps.changes.outputs.skip_pr == 'false'
         uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -145,9 +132,5 @@ jobs:
             .golangci-lint-version
 
       - name: Skip message - no update needed
-        if: steps.check-existing-prs.outputs.skip_update == 'false' && steps.version-check.outputs.update_needed == 'false'
+        if: steps.version-check.outputs.update_needed == 'false'
         run: echo "No Go version update needed. Current version is up to date."
-
-      - name: Skip message - existing PR
-        if: steps.check-existing-prs.outputs.skip_update == 'true'
-        run: echo "Skipping Go version update because a PR with go-version-update label is already open."
