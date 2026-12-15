@@ -438,13 +438,26 @@ This does _NOT_ prevent us from loading the `container.bin` file that was genera
 # Dependency updates
 
 Dependabot checks Go modules and GitHub Actions weekly. Related updates are
-grouped by update type. Verified patch updates may be approved automatically
-and merged after the required checks and branch protection rules pass. Before
-enabling automation, enable auto-merge and allow GitHub Actions to create and
-approve pull requests in the repository settings. Branch protection must require
-the intended CI checks and an approval, and dismiss stale approvals when new
-commits are pushed. After configuring those settings, a maintainer can enable the
-automation by setting the repository Actions variable
-`DEPENDABOT_AUTO_MERGE_ENABLED` to `true`. Minor, major, and unclassified
-updates require human review. The separate Go version update workflow is not
-covered by this automation.
+grouped by update type. Verified patch and minor updates may be approved
+automatically and added to the merge queue after branch protection requirements
+are met. Major and unclassified updates require human review. The separate Go
+version update workflow is not covered by this automation.
+
+Before enabling automation, a maintainer must:
+
+1. Allow the `pull_request_target` event in the applicable Actions policy,
+   enable auto-merge, and allow GitHub Actions to create and approve pull requests.
+2. Require an approval and the intended CI checks on `main`, including checks
+   for `merge_group` events, and enable dismissal of stale approvals on push.
+3. Install a GitHub App with contents and pull requests write access to this
+   repository. Set the Actions variable `DEPENDABOT_MERGE_APP_CLIENT_ID` to
+   its client ID, and add its private key as the Dependabot secret
+   `DEPENDABOT_MERGE_APP_PRIVATE_KEY`. For runs initiated by another actor,
+   also add the same key as an Actions secret with that name. The workflow
+   uses an App token because `GITHUB_TOKEN` cannot add PRs to a merge queue.
+4. Set the Actions variable `DEPENDABOT_AUTO_MERGE_ENABLED` to `true` and
+   monitor the first eligible update through approval, queue checks, and merge.
+
+Set `DEPENDABOT_AUTO_MERGE_ENABLED` to `false` to stop new automated runs.
+This does not remove existing approvals or cancel pending auto-merges or queue
+entries; review those separately when disabling the automation.

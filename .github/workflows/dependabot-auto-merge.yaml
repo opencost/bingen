@@ -44,7 +44,7 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # The summary can be patch even if another dependency has no update type.
+      # Require a known, allowed update type for every dependency in the PR.
       - name: Check every updated dependency
         id: eligibility
         env:
@@ -52,13 +52,25 @@ jobs:
         run: |
           if printf '%s' "$DEPENDENCIES" | jq -e '
             type == "array" and length > 0 and
-            all(.[]; .updateType == "version-update:semver-patch")
+            all(.[]; .updateType == "version-update:semver-patch" or
+              .updateType == "version-update:semver-minor")
           ' > /dev/null; then
             echo "eligible=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Approve patch update
-        if: steps.metadata.outputs.update-type == 'version-update:semver-patch' && steps.eligibility.outputs.eligible == 'true'
+      # Mint before approval so a missing or invalid key cannot leave an approval.
+      - name: Create merge queue token
+        if: steps.eligibility.outputs.eligible == 'true' && (steps.metadata.outputs.update-type == 'version-update:semver-patch' || steps.metadata.outputs.update-type == 'version-update:semver-minor')
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.DEPENDABOT_MERGE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DEPENDABOT_MERGE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Approve patch or minor update
+        if: steps.app-token.outcome == 'success'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -66,10 +78,10 @@ jobs:
           gh api --method POST "repos/${GITHUB_REPOSITORY}/pulls/${{ github.event.pull_request.number }}/reviews" \
             -f event=APPROVE -f commit_id="$HEAD_SHA"
 
-      - name: Enable auto-merge for patch update
-        if: steps.metadata.outputs.update-type == 'version-update:semver-patch' && steps.eligibility.outputs.eligible == 'true'
+      - name: Enable auto-merge for patch or minor update
+        if: steps.app-token.outcome == 'success'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PR_URL: ${{ github.event.pull_request.html_url }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: gh pr merge --auto --merge --match-head-commit "$HEAD_SHA" "$PR_URL"
+        run: gh pr merge --auto --match-head-commit "$HEAD_SHA" "$PR_URL"
