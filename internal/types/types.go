@@ -756,7 +756,7 @@ func toFieldOpts(a *meta.Annotation) (*FieldOpts, error) {
 // annotated for generation.
 func LoadTypes(dir string, pkg string, defaultVersion uint8) (TypeCollection, error) {
 	fset := token.NewFileSet()
-	packages, err := parser.ParseDir(fset, dir, nil, parser.ParseComments)
+	packages, err := parser.ParseDir(fset, dir, nil, parser.ParseComments) //nolint:staticcheck // SA1019: LoadAnnotations takes the ast.Package map; migrating to go/packages is a larger refactor.
 	if err != nil {
 		panic(fmt.Sprintf("Failed to parse: %s", err))
 	}

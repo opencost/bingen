@@ -89,6 +89,25 @@ jobs:
         if: steps.check-existing-prs.outputs.skip_update == 'false' && steps.version-check.outputs.update_needed == 'true'
         run: go mod tidy
 
+      # golangci-lint refuses to lint code targeting a newer Go than the one
+      # its binary was built with, so bump it alongside go.mod.
+      - name: Update golangci-lint version
+        id: golangci-lint-version
+        if: steps.check-existing-prs.outputs.skip_update == 'false' && steps.version-check.outputs.update_needed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          CURRENT_LINT="$(tr -d '[:space:]' < .golangci-lint-version)"
+          LATEST_LINT="$(gh release view --repo golangci/golangci-lint --json tagName --jq .tagName)"
+          if ! echo "$LATEST_LINT" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "Unexpected golangci-lint release tag: '$LATEST_LINT'" >&2
+            exit 1
+          fi
+          echo "$LATEST_LINT" > .golangci-lint-version
+          echo "current_version=$CURRENT_LINT" >> "$GITHUB_OUTPUT"
+          echo "new_version=$LATEST_LINT" >> "$GITHUB_OUTPUT"
+          echo "golangci-lint: $CURRENT_LINT -> $LATEST_LINT"
+
       - name: Check for changes
         id: changes
         if: steps.check-existing-prs.outputs.skip_update == 'false' && steps.version-check.outputs.update_needed == 'true'
@@ -111,6 +130,8 @@ jobs:
           body: |
             Automated PR to update Go version from `${{ steps.current-version.outputs.current_version }}` to `${{ steps.version-check.outputs.new_version }}`.
 
+            golangci-lint: `${{ steps.golangci-lint-version.outputs.current_version }}` -> `${{ steps.golangci-lint-version.outputs.new_version }}`. If lint fails because golangci-lint was built with an older Go, no compatible release exists yet; the next scheduled run will pick one up once it ships.
+
             This PR was automatically generated after detecting a newer stable Go version.
           labels: |
             automated
@@ -121,6 +142,7 @@ jobs:
           add-paths: |
             go.mod
             go.sum
+            .golangci-lint-version
 
       - name: Skip message - no update needed
         if: steps.check-existing-prs.outputs.skip_update == 'false' && steps.version-check.outputs.update_needed == 'false'
