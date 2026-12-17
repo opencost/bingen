@@ -24,6 +24,7 @@ public final class AssetSetEncoder implements BinEncoder<AssetSet> {
 
     private static final int VERSION = 16;
     private static final boolean STRING_TABLE = true;
+    private static final AssetSetHooks HOOKS = new AssetSetHooks() {};
 
     /** 
      * Encodes {@code value} to a standalone byte array. 
@@ -36,7 +37,7 @@ public final class AssetSetEncoder implements BinEncoder<AssetSet> {
 
     @Override
     public void encode(AssetSet value, EncodingContext ctx) {
-        value = AssetSetHooks.preProcess(value);
+        value = HOOKS.preProcess(value);
         WriteBuffer buff = ctx.buffer();
         buff.writeUInt8(VERSION); // version
         if (value.aggregateBy() == null) {

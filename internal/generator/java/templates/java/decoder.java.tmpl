@@ -26,6 +26,9 @@ public final class {{ .Type.Name }}Decoder implements BinDecoder<{{ .Type.Name }
     public static final {{ .Type.Name }}Decoder INSTANCE = new {{ .Type.Name }}Decoder();
 
     private static final int VERSION = {{ .Version }};
+{{- if or .PostProcess .Migration }}
+    private static final {{ .Type.Name }}Hooks HOOKS = new {{ .Type.Name }}Hooks() {};
+{{- end }}
 
     /** 
      * Decodes a {@link {{ .Type.Name }}} from a standalone byte array. 
@@ -55,11 +58,11 @@ public final class {{ .Type.Name }}Decoder implements BinDecoder<{{ .Type.Name }
         {{ .Type.Name }} result = builder.build();
 {{- if .Migration }}
         if (version != VERSION) {
-            result = {{ .Type.Name }}Hooks.migrate(result, version, VERSION);
+            result = HOOKS.migrate(result, version, VERSION);
         }
 {{- end }}
 {{- if .PostProcess }}
-        result = {{ .Type.Name }}Hooks.postProcess(result);
+        result = HOOKS.postProcess(result);
 {{- end }}
         return result;
     }

@@ -228,6 +228,8 @@ func migratePerson(p *Person, fromVersion uint8, toVersion uint8) {
 }
 ```
 
+##### Hooks in Generated Java
+The Go hook functions are not translated to Java. For each type that enables `preprocess`, `postprocess`, or `migrate`, the Java generator writes a `<Type>Hooks` interface with a method for each enabled hook, and the generated encoder and decoder call it. These methods currently do nothing: they return the value unchanged, and custom implementations are not yet supported. In particular, a Java decoder does not migrate data read from an older version.
 
 ##### Streamable Types
 The `streamable` option generates an `io.Reader`-based streaming iterator for a type, allowing its fields to be decoded one at a time without unmarshalling the entire object into memory. Slices and maps are flattened one level deep, with each element yielded individually. This is well suited for large types where only a subset of fields need to be inspected, or where memory pressure makes loading the full object at once undesirable.

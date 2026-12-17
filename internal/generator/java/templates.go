@@ -28,6 +28,10 @@ const (
 	// StreamerTemplate is the push streamer emitted per streamable struct type.
 	StreamerTemplate = "streamer.java.tmpl"
 
+	// HooksTemplate is the no-op processing hooks interface emitted per struct type
+	// that enables any of them.
+	HooksTemplate = "hooks.java.tmpl"
+
 	// InterfaceTemplate is the empty marker interface emitted per go interface.
 	InterfaceTemplate = "interface.java.tmpl"
 
@@ -60,6 +64,12 @@ type RecordParams struct {
 	Imports          []string
 	ImplementsClause string
 	Type             *types.StructType
+}
+
+// HooksParams is the template data for a generated hooks interface.
+type HooksParams struct {
+	Package string
+	Type    *types.StructType
 }
 
 // CodecParams is the template data for a generated encoder or decoder.

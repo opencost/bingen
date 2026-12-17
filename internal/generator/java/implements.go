@@ -74,8 +74,11 @@ func structNames(tc bingentypes.TypeCollection) []string {
 // cross-package interfaces exactly.
 func loadInterfaceInfo(sourceDir string, structs []string, interfaces []string) (*interfaceInfo, error) {
 	cfg := &packages.Config{
-		Mode: packages.NeedName | packages.NeedTypes | packages.NeedTypesInfo,
-		Dir:  sourceDir,
+		// NeedImports and NeedDeps supply type information for imported packages;
+		// without them the loader fails as of go 1.27
+		Mode: packages.NeedName | packages.NeedImports | packages.NeedDeps |
+			packages.NeedTypes | packages.NeedTypesInfo,
+		Dir: sourceDir,
 	}
 	pkgs, err := packages.Load(cfg, ".")
 	if err != nil {

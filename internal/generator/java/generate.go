@@ -69,6 +69,11 @@ func Generate(sourceDir string, tc types.TypeCollection, opts *Options) error {
 		if err := emitDecoder(pkgDir, opts, st); err != nil {
 			return err
 		}
+		if st.Opts.IsPreProcess || st.Opts.IsPostProcess || st.Opts.IsMigration {
+			if err := emitHooks(pkgDir, opts, st); err != nil {
+				return err
+			}
+		}
 		if st.Opts.IsStreamable {
 			if err := emitStreamer(pkgDir, opts, st); err != nil {
 				return err
@@ -171,6 +176,16 @@ func emitDecoder(pkgDir string, opts *Options, st *types.StructType) error {
 		Type:           st,
 	}
 	return writeFile(filepath.Join(pkgDir, st.Name()+"Decoder.java"), DecoderTemplate, params)
+}
+
+// emitHooks writes the no-op hooks interface for a struct type, with a method
+// for each hook the type enables.
+func emitHooks(pkgDir string, opts *Options, st *types.StructType) error {
+	params := HooksParams{
+		Package: opts.JavaPackage,
+		Type:    st,
+	}
+	return writeFile(filepath.Join(pkgDir, st.Name()+"Hooks.java"), HooksTemplate, params)
 }
 
 // emitStreamer writes the push streamer for a streamable struct type.

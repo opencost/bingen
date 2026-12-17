@@ -27,6 +27,7 @@ public final class AssetSetDecoder implements BinDecoder<AssetSet> {
     public static final AssetSetDecoder INSTANCE = new AssetSetDecoder();
 
     private static final int VERSION = 16;
+    private static final AssetSetHooks HOOKS = new AssetSetHooks() {};
 
     /** 
      * Decodes a {@link AssetSet} from a standalone byte array. 
@@ -139,7 +140,7 @@ public final class AssetSetDecoder implements BinDecoder<AssetSet> {
         }
         builder.errors(v16);
         AssetSet result = builder.build();
-        result = AssetSetHooks.postProcess(result);
+        result = HOOKS.postProcess(result);
         return result;
     }
 }
