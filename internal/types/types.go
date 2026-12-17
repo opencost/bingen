@@ -6,7 +6,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -56,6 +56,22 @@ var BasicTypes = []*BasicType{
 	NewBasicType("", "float32", TypeFloat32, false, false),
 	NewBasicType("", "float64", TypeFloat64, false, false),
 	NewBasicType("", "string", TypeString, false, false),
+}
+
+//--------------------------------------------------------------------------
+//  Type Code Helpers
+//--------------------------------------------------------------------------
+
+// IsNumericalPrimitive returns true if the value is within the int -> float64 type
+// range
+func IsNumericalPrimitive(code uint8) bool {
+	return code > TypeBool && code < TypeString
+}
+
+// IsNonStringPrimitive returns true if the value is within the bool -> float64 type
+// range
+func IsNonStringPrimitive(code uint8) bool {
+	return code >= TypeBool && code < TypeString
 }
 
 //--------------------------------------------------------------------------
@@ -329,6 +345,18 @@ func (at *AliasType) CreatePtr() GenType {
 	}
 }
 
+// Underlying follows a chain of aliases to the first non-alias type. It does not
+// carry over t's own pointer-ness, so callers check t.IsNilable() separately.
+func Underlying(t GenType) GenType {
+	for {
+		at, ok := t.(*AliasType)
+		if !ok {
+			return t
+		}
+		t = at.Alias
+	}
+}
+
 // InterfaceType represents an interface
 type InterfaceType struct {
 	*BasicType
@@ -452,7 +480,7 @@ func (tc *typeCollector) Imports() []string {
 	}
 	// go/format reorders the import block in generated *_codecs.go; this sort
 	// only stabilizes tc.Imports() for callers/tests, not final file layout.
-	sort.Strings(im)
+	slices.Sort(im)
 	return im
 }
 
@@ -776,7 +804,7 @@ func LoadTypes(dir string, pkg string, defaultVersion uint8) (TypeCollection, er
 	for k := range packages {
 		pkgNames = append(pkgNames, k)
 	}
-	sort.Strings(pkgNames)
+	slices.Sort(pkgNames)
 
 	for _, k := range pkgNames {
 		v := packages[k]
@@ -786,7 +814,7 @@ func LoadTypes(dir string, pkg string, defaultVersion uint8) (TypeCollection, er
 		for kk := range v.Files {
 			fileNames = append(fileNames, kk)
 		}
-		sort.Strings(fileNames)
+		slices.Sort(fileNames)
 
 		for _, kk := range fileNames {
 			file := v.Files[kk]

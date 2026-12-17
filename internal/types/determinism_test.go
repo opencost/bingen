@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -150,10 +150,10 @@ func fingerprintLoad(t *testing.T, dir, pkg string, defaultVersion uint8) string
 	for _, gt := range tc.Types() {
 		typeNames = append(typeNames, gt.Name())
 	}
-	sort.Strings(typeNames)
+	slices.Sort(typeNames)
 
 	imports := tc.Imports()
-	sort.Strings(imports)
+	slices.Sort(imports)
 
 	b.WriteString("types:")
 	for _, name := range typeNames {

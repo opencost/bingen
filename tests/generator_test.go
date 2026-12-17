@@ -5,11 +5,13 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
 
-	"github.com/opencost/bingen/internal/generator"
+	"github.com/opencost/bingen/internal/generator/golang"
+	javagen "github.com/opencost/bingen/internal/generator/java"
 	"github.com/opencost/bingen/internal/types"
 )
 
@@ -87,14 +89,63 @@ func runGenerator(dir string, pkg string) error {
 		return err
 	}
 
-	generator.Generate(dir, pkg, BinGenUtil, tc)
+	golang.Generate(dir, pkg, BinGenUtil, tc)
 	return nil
+}
+
+func runJavaGenerator(dir string, pkg string) error {
+	codecPath := filepath.Join(dir, "java")
+	_ = os.RemoveAll(codecPath)
+
+	tc, err := types.LoadTypes(dir, pkg, V)
+	if err != nil {
+		return err
+	}
+
+	conf, err := javagen.FromConfig(pkg, map[string]string{
+		javagen.OptBasePackage: "com.opencost",
+		javagen.OptOutputDir:   codecPath,
+	})
+	if err != nil {
+		return err
+	}
+
+	conf.GoPackage = pkg
+
+	return javagen.Generate(dir, tc, conf)
 }
 
 func TestGenerateAliasBinCodecs(t *testing.T) {
 	td := getTestDir()
 
 	err := runGenerator(filepath.Join(td, "aliases"), "aliases")
+	if err != nil {
+		t.Errorf("\n%s", err)
+	}
+}
+
+func TestGenerateAliasDefaultBinCodecs(t *testing.T) {
+	td := getTestDir()
+
+	err := runGenerator(filepath.Join(td, "aliasdefault"), "aliasdefault")
+	if err != nil {
+		t.Errorf("\n%s", err)
+	}
+}
+
+func TestGenerateAliasStructBinCodecs(t *testing.T) {
+	td := getTestDir()
+
+	err := runGenerator(filepath.Join(td, "aliasstruct"), "aliasstruct")
+	if err != nil {
+		t.Errorf("\n%s", err)
+	}
+}
+
+func TestGenerateAliasHookBinCodecs(t *testing.T) {
+	td := getTestDir()
+
+	err := runGenerator(filepath.Join(td, "aliashook"), "aliashook")
 	if err != nil {
 		t.Errorf("\n%s", err)
 	}
@@ -121,6 +172,11 @@ func TestGenerateOpencostBinCodecs(t *testing.T) {
 	if err != nil {
 		t.Errorf("\n%s", err)
 	}
+
+	err = runJavaGenerator(filepath.Join(td, "opencost"), "opencost")
+	if err != nil {
+		t.Errorf("\n%s", err)
+	}
 }
 
 func TestGenerateFailingBinCodecs(t *testing.T) {
@@ -131,6 +187,32 @@ func TestGenerateFailingBinCodecs(t *testing.T) {
 
 	if err == nil {
 		t.Errorf("Expected Failures, but completed successfully.")
+	}
+}
+
+// TestGeneratedCodecs_NoAddressOfDeref guards the generated Go against &*p (and
+// &(*p)), which staticcheck reports as SA4001: the address of a dereference
+// must be emitted as the pointer itself.
+func TestGeneratedCodecs_NoAddressOfDeref(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join(getTestDir(), "*", "*_codecs.go"))
+	if err != nil {
+		t.Fatalf("glob codecs: %v", err)
+	}
+	if len(files) == 0 {
+		t.Fatal("no generated codecs found")
+	}
+
+	addrOfDeref := regexp.MustCompile(`&\(*\*`)
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatalf("read %s: %v", file, err)
+		}
+		for i, line := range strings.Split(string(data), "\n") {
+			if addrOfDeref.MatchString(line) {
+				t.Errorf("%s:%d: address of a dereference: %s", filepath.Base(file), i+1, strings.TrimSpace(line))
+			}
+		}
 	}
 }
 

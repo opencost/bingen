@@ -45,3 +45,36 @@ func TestDefinitionToAst(t *testing.T) {
 		t.Fatalf("Expected the inner type to be float64. Got: %s", ident.Name)
 	}
 }
+
+func TestUnderlying(t *testing.T) {
+	intT := BasicTypes[TypeInt]
+	slice := &SliceType{
+		BasicType: NewBasicType("", "[]string", TypeSlice, false, false),
+		InnerType: BasicTypes[TypeString],
+	}
+	inner := &StructType{BasicType: NewBasicType("", "Inner", TypeStruct, false, false)}
+	alias := func(name string, of GenType) *AliasType {
+		return &AliasType{BasicType: NewBasicType("", name, TypeAlias, false, false), Alias: of}
+	}
+	innerAlias := alias("InnerAlias", inner)
+
+	cases := []struct {
+		name string
+		in   GenType
+		want GenType
+	}{
+		{"non-alias", intT, intT},
+		{"alias of primitive", alias("Age", intT), intT},
+		{"alias of slice", alias("Tags", slice), slice},
+		{"alias of alias", alias("OuterAlias", innerAlias), inner},
+		// a pointer to an alias resolves to the alias's target; callers check the
+		// pointer through t.IsNilable() before unwrapping
+		{"pointer to alias", innerAlias.CreatePtr(), inner},
+	}
+
+	for _, tc := range cases {
+		if got := Underlying(tc.in); got != tc.want {
+			t.Errorf("%s: Underlying = %s, want %s", tc.name, got.Name(), tc.want.Name())
+		}
+	}
+}

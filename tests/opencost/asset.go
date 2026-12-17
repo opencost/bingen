@@ -909,9 +909,7 @@ func (cm *ClusterManagement) Adjustment() float64 {
 }
 
 // SetAdjustment does not apply to ClusterManagement
-func (cm *ClusterManagement) SetAdjustment(float64) {
-	return
-}
+func (cm *ClusterManagement) SetAdjustment(float64) {}
 
 // TotalCost returns the Asset's total cost
 func (cm *ClusterManagement) TotalCost() float64 {
@@ -944,9 +942,7 @@ func (cm *ClusterManagement) ExpandWindow(window Window) {
 }
 
 // SetStartEnd sets the Asset's Start and End fields (not applicable here)
-func (cm *ClusterManagement) SetStartEnd(start, end time.Time) {
-	return
-}
+func (cm *ClusterManagement) SetStartEnd(start, end time.Time) {}
 
 // Add sums the Asset with the given Asset to produce a new Asset, maintaining
 // as much relevant information as possible (i.e. type, properties, labels).
@@ -2383,9 +2379,7 @@ func (sa *SharedAsset) Adjustment() float64 {
 }
 
 // SetAdjustment is not relevant to SharedAsset, but required to implement Asset
-func (sa *SharedAsset) SetAdjustment(float64) {
-	return
-}
+func (sa *SharedAsset) SetAdjustment(float64) {}
 
 // TotalCost returns the Asset's total cost
 func (sa *SharedAsset) TotalCost() float64 {
@@ -2418,9 +2412,7 @@ func (sa *SharedAsset) ExpandWindow(w Window) {
 }
 
 // SetStartEnd sets the Asset's Start and End fields (not applicable here)
-func (sa *SharedAsset) SetStartEnd(start, end time.Time) {
-	return
-}
+func (sa *SharedAsset) SetStartEnd(start, end time.Time) {}
 
 // Add sums the Asset with the given Asset to produce a new Asset, maintaining
 // as much relevant information as possible (i.e. type, properties, labels).
@@ -2895,7 +2887,7 @@ func (as *AssetSet) IsEmpty() bool {
 
 	as.RLock()
 	defer as.RUnlock()
-	return as.assets == nil || len(as.assets) == 0
+	return len(as.assets) == 0
 }
 
 func (as *AssetSet) Length() int {
