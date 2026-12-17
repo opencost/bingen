@@ -24,7 +24,7 @@ public record PVAllocation(double byteHours, double cost) {
     }
 
     /** 
-     * Mutable builder the decoder uses to accumulate fields and apply defaults. 
+     * Mutable builder for {@link PVAllocation}. 
      */
     public static final class Builder {
         private double byteHours;

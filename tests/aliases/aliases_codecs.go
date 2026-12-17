@@ -359,14 +359,18 @@ func (target *Info) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this Info instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *Info) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this Info instance
@@ -483,10 +487,9 @@ func (target *Parent) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this Parent instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *Parent) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	// run a pre-pass to collect all strings into the string table and discard all writes to the main
 	// buffer. Then, we write the string table, sorted by number of repeated uses (descending), to the
@@ -502,7 +505,12 @@ func (target *Parent) MarshalBinaryTo(writer io.Writer) error {
 	tableWriter := prepass.WriteSortedTo(buff)
 	ctx := NewEncodingContextFromBuffer(buff, tableWriter)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this Parent instance
@@ -1358,4 +1366,284 @@ func (stream *ParentStream) Stream() iter.Seq2[bstream.BingenFieldInfo, *bstream
 			// --- [end][read][streaming-slice]([][]map[string]*int) ---
 		}
 	}
+}
+
+//--------------------------------------------------------------------------
+//  ParentWriteStream
+//--------------------------------------------------------------------------
+
+// ParentSource provides the fields of a Parent to a ParentWriteStream. Slices and maps are provided one
+// element at a time, so a Parent instance never has to exist. Fields that are not set are encoded as zero values.
+type ParentSource struct {
+	Name            *shared.Name
+	Age             *shared.Age
+	FirstChild      Child
+	FirstChildInfo  ChildInfo
+	Children        bstream.SliceSource[Child]
+	ChildrenInfo    bstream.SliceSource[ChildInfo]
+	FavoriteNumbers bstream.SliceSource[float64]
+	NameMap         bstream.MapSource[string, int]
+	U32s            bstream.SliceSource[*uint32]
+	Slices          bstream.SliceSource[[]map[string]*int]
+}
+
+// ParentWriteStream is a single use stream which encodes a Parent to an io.Writer from a ParentSource. The
+// encoding is the same as the encoding of a Parent instance with the same fields.
+type ParentWriteStream struct {
+	writer io.Writer
+	table  *stringtable.PrepassStringTableWriter
+}
+
+// NewParentWriteStream creates a new ParentWriteStream, which encodes to the provided io.Writer.
+// The table must have already collected every string to be encoded, including map keys and empty strings. Encoding each
+// element with an EncodingContext for the table and io.Discard collects exactly the strings that element uses. The stream
+// writes the table, so it cannot be used again.
+func NewParentWriteStream(table *stringtable.PrepassStringTableWriter, writer io.Writer) bstream.BingenWriteStream[ParentSource] {
+	return &ParentWriteStream{
+		writer: writer,
+		table:  table,
+	}
+}
+
+// Stream encodes each field of the source to the io.Writer. If an error is returned, the io.Writer may contain a partial
+// encoding.
+func (stream *ParentWriteStream) Stream(source *ParentSource) (err error) {
+	// panics are recovered and propagated as errors
+	defer func() {
+		if r := recover(); r != nil {
+			if e, ok := r.(error); ok {
+				err = e
+			} else if s, ok := r.(string); ok {
+				err = fmt.Errorf("unexpected panic: %s", s)
+			} else {
+				err = fmt.Errorf("unexpected panic: %+v", r)
+			}
+		}
+	}()
+
+	if source == nil {
+		return fmt.Errorf("cannot stream Parent from a nil source")
+	}
+	if stream.table == nil {
+		return fmt.Errorf("cannot stream Parent without a string table")
+	}
+
+	buff := util.NewBufferFromWriter(stream.writer)
+	ctx := NewEncodingContextFromBuffer(buff, stream.table.WriteSortedTo(buff))
+
+	if err := stream.encode(ctx, source); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
+}
+
+// encode writes each field of the source, in wire order.
+func (stream *ParentWriteStream) encode(ctx *EncodingContext, source *ParentSource) error {
+	buff := ctx.Buffer
+	buff.WriteUInt8(DefaultCodecVersion) // version
+
+	if source.Name == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1)) // write non-nil byte
+		// --- [begin][write][alias](shared.Name) ---
+		if ctx.IsStringTable() {
+			v0 := ctx.Table.AddOrGet(string(*source.Name))
+			buff.WriteInt(v0) // write table index
+		} else {
+			buff.WriteString(string(*source.Name)) // write string
+		}
+		// --- [end][write][alias](shared.Name) ---
+	}
+	if source.Age == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1)) // write non-nil byte
+		// --- [begin][write][alias](shared.Age) ---
+		if ((*int)(*source.Age)) == nil {
+			buff.WriteUInt8(uint8(0)) // write nil byte
+		} else {
+			buff.WriteUInt8(uint8(1)) // write non-nil byte
+			buff.WriteInt(*((*int)(*source.Age)))
+		}
+		// --- [end][write][alias](shared.Age) ---
+	}
+	// --- [begin][write][alias](Child) ---
+	if ctx.IsStringTable() {
+		v1 := ctx.Table.AddOrGet(string(source.FirstChild))
+		buff.WriteInt(v1) // write table index
+	} else {
+		buff.WriteString(string(source.FirstChild)) // write string
+	}
+	// --- [end][write][alias](Child) ---
+	// --- [begin][write][alias](ChildInfo) ---
+	if ((*Info)(source.FirstChildInfo)) == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1)) // write non-nil byte
+		// --- [begin][write][struct](Info) ---
+		buff.WriteInt(0) // [compatibility, unused]
+		v2 := ((*Info)(source.FirstChildInfo)).MarshalBinaryWithContext(ctx)
+		if v2 != nil {
+			return v2
+		}
+		// --- [end][write][struct](Info) ---
+	}
+	// --- [end][write][alias](ChildInfo) ---
+	if source.Children.All == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1))          // write non-nil byte
+		buff.WriteInt(source.Children.Len) // source length
+	}
+	// --- [begin][write][streaming-slice]([]Child) ---
+	v4 := source.Children.ForEach(func(v3 Child) error {
+		// --- [begin][write][alias](Child) ---
+		if ctx.IsStringTable() {
+			v5 := ctx.Table.AddOrGet(string(v3))
+			buff.WriteInt(v5) // write table index
+		} else {
+			buff.WriteString(string(v3)) // write string
+		}
+		// --- [end][write][alias](Child) ---
+		return buff.Err()
+	})
+	if v4 != nil {
+		return fmt.Errorf("streaming Parent.Children: %w", v4)
+	}
+	// --- [end][write][streaming-slice]([]Child) ---
+	if source.ChildrenInfo.All == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1))              // write non-nil byte
+		buff.WriteInt(source.ChildrenInfo.Len) // source length
+	}
+	// --- [begin][write][streaming-slice]([]ChildInfo) ---
+	v7 := source.ChildrenInfo.ForEach(func(v6 ChildInfo) error {
+		// --- [begin][write][alias](ChildInfo) ---
+		if ((*Info)(v6)) == nil {
+			buff.WriteUInt8(uint8(0)) // write nil byte
+		} else {
+			buff.WriteUInt8(uint8(1)) // write non-nil byte
+			// --- [begin][write][struct](Info) ---
+			buff.WriteInt(0) // [compatibility, unused]
+			v8 := ((*Info)(v6)).MarshalBinaryWithContext(ctx)
+			if v8 != nil {
+				return v8
+			}
+			// --- [end][write][struct](Info) ---
+		}
+		// --- [end][write][alias](ChildInfo) ---
+		return buff.Err()
+	})
+	if v7 != nil {
+		return fmt.Errorf("streaming Parent.ChildrenInfo: %w", v7)
+	}
+	// --- [end][write][streaming-slice]([]ChildInfo) ---
+	if source.FavoriteNumbers.All == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1))                 // write non-nil byte
+		buff.WriteInt(source.FavoriteNumbers.Len) // source length
+	}
+	// --- [begin][write][streaming-slice]([]float64) ---
+	v10 := source.FavoriteNumbers.ForEach(func(v9 float64) error {
+		buff.WriteFloat64(v9)
+		return buff.Err()
+	})
+	if v10 != nil {
+		return fmt.Errorf("streaming Parent.FavoriteNumbers: %w", v10)
+	}
+	// --- [end][write][streaming-slice]([]float64) ---
+	if source.NameMap.All == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1))         // write non-nil byte
+		buff.WriteInt(source.NameMap.Len) // source length
+	}
+	// --- [begin][write][streaming-map](map[string]int) ---
+	v13 := source.NameMap.ForEach(func(v11 string, v12 int) error {
+		if ctx.IsStringTable() {
+			v14 := ctx.Table.AddOrGet(v11)
+			buff.WriteInt(v14) // write table index
+		} else {
+			buff.WriteString(v11) // write string
+		}
+		buff.WriteInt(v12)
+		return buff.Err()
+	})
+	if v13 != nil {
+		return fmt.Errorf("streaming Parent.NameMap: %w", v13)
+	}
+	// --- [end][write][streaming-map](map[string]int) ---
+	if source.U32s.All == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1))      // write non-nil byte
+		buff.WriteInt(source.U32s.Len) // source length
+	}
+	// --- [begin][write][streaming-slice]([]*uint32) ---
+	v16 := source.U32s.ForEach(func(v15 *uint32) error {
+		if v15 == nil {
+			buff.WriteUInt8(uint8(0)) // write nil byte
+		} else {
+			buff.WriteUInt8(uint8(1)) // write non-nil byte
+			buff.WriteUInt32(*v15)
+		}
+		return buff.Err()
+	})
+	if v16 != nil {
+		return fmt.Errorf("streaming Parent.U32s: %w", v16)
+	}
+	// --- [end][write][streaming-slice]([]*uint32) ---
+	if source.Slices.All == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1))        // write non-nil byte
+		buff.WriteInt(source.Slices.Len) // source length
+	}
+	// --- [begin][write][streaming-slice]([][]map[string]*int) ---
+	v18 := source.Slices.ForEach(func(v17 []map[string]*int) error {
+		if v17 == nil {
+			buff.WriteUInt8(uint8(0)) // write nil byte
+		} else {
+			buff.WriteUInt8(uint8(1)) // write non-nil byte
+			// --- [begin][write][slice]([]map[string]*int) ---
+			buff.WriteInt(len(v17)) // slice length
+			for v19 := range v17 {
+				if v17[v19] == nil {
+					buff.WriteUInt8(uint8(0)) // write nil byte
+				} else {
+					buff.WriteUInt8(uint8(1)) // write non-nil byte
+					// --- [begin][write][map](map[string]*int) ---
+					buff.WriteInt(len(v17[v19])) // map length
+					for v20, v21 := range v17[v19] {
+						if ctx.IsStringTable() {
+							v22 := ctx.Table.AddOrGet(v20)
+							buff.WriteInt(v22) // write table index
+						} else {
+							buff.WriteString(v20) // write string
+						}
+						if v21 == nil {
+							buff.WriteUInt8(uint8(0)) // write nil byte
+						} else {
+							buff.WriteUInt8(uint8(1)) // write non-nil byte
+							buff.WriteInt(*v21)
+						}
+					}
+					// --- [end][write][map](map[string]*int) ---
+				}
+			}
+			// --- [end][write][slice]([]map[string]*int) ---
+		}
+		return buff.Err()
+	})
+	if v18 != nil {
+		return fmt.Errorf("streaming Parent.Slices: %w", v18)
+	}
+	// --- [end][write][streaming-slice]([][]map[string]*int) ---
+
+	return nil
 }

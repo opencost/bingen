@@ -314,6 +314,7 @@ func (j *JavaBackend) StreamDefault(e *core.Emit, t types.GenType, opts *types.F
 // their zero value (or the raw annotation default when present); go-style cast
 // defaults are not translated.
 func javaDefault(t types.GenType, opts *types.FieldOpts) string {
+	t = types.Resolve(t)
 	if t.IsNilable() {
 		return "null"
 	}

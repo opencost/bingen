@@ -383,14 +383,18 @@ func (target *Allocation) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this Allocation instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *Allocation) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this Allocation instance
@@ -801,14 +805,18 @@ func (target *AllocationProperties) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this AllocationProperties instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *AllocationProperties) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this AllocationProperties instance
@@ -1165,10 +1173,9 @@ func (target *AllocationSet) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this AllocationSet instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *AllocationSet) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	// run a pre-pass to collect all strings into the string table and discard all writes to the main
 	// buffer. Then, we write the string table, sorted by number of repeated uses (descending), to the
@@ -1184,7 +1191,12 @@ func (target *AllocationSet) MarshalBinaryTo(writer io.Writer) error {
 	tableWriter := prepass.WriteSortedTo(buff)
 	ctx := NewEncodingContextFromBuffer(buff, tableWriter)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this AllocationSet instance
@@ -1741,6 +1753,210 @@ func (stream *AllocationSetStream) Stream() iter.Seq2[bstream.BingenFieldInfo, *
 }
 
 //--------------------------------------------------------------------------
+//  AllocationSetWriteStream
+//--------------------------------------------------------------------------
+
+// AllocationSetSource provides the fields of a AllocationSet to a AllocationSetWriteStream. Slices and maps are provided one
+// element at a time, so a AllocationSet instance never has to exist. Fields that are not set are encoded as zero values.
+type AllocationSetSource struct {
+	Allocations  bstream.MapSource[string, *Allocation]
+	ExternalKeys bstream.MapSource[string, bool]
+	IdleKeys     bstream.MapSource[string, bool]
+	FromSource   string
+	Window       Window
+	Warnings     bstream.SliceSource[string]
+	Errors       bstream.SliceSource[string]
+}
+
+// AllocationSetWriteStream is a single use stream which encodes a AllocationSet to an io.Writer from a AllocationSetSource. The
+// encoding is the same as the encoding of a AllocationSet instance with the same fields.
+type AllocationSetWriteStream struct {
+	writer io.Writer
+	table  *stringtable.PrepassStringTableWriter
+}
+
+// NewAllocationSetWriteStream creates a new AllocationSetWriteStream, which encodes to the provided io.Writer.
+// The table must have already collected every string to be encoded, including map keys and empty strings. Encoding each
+// element with an EncodingContext for the table and io.Discard collects exactly the strings that element uses. The stream
+// writes the table, so it cannot be used again.
+func NewAllocationSetWriteStream(table *stringtable.PrepassStringTableWriter, writer io.Writer) bstream.BingenWriteStream[AllocationSetSource] {
+	return &AllocationSetWriteStream{
+		writer: writer,
+		table:  table,
+	}
+}
+
+// Stream encodes each field of the source to the io.Writer. If an error is returned, the io.Writer may contain a partial
+// encoding.
+func (stream *AllocationSetWriteStream) Stream(source *AllocationSetSource) (err error) {
+	// panics are recovered and propagated as errors
+	defer func() {
+		if r := recover(); r != nil {
+			if e, ok := r.(error); ok {
+				err = e
+			} else if s, ok := r.(string); ok {
+				err = fmt.Errorf("unexpected panic: %s", s)
+			} else {
+				err = fmt.Errorf("unexpected panic: %+v", r)
+			}
+		}
+	}()
+
+	if source == nil {
+		return fmt.Errorf("cannot stream AllocationSet from a nil source")
+	}
+	if stream.table == nil {
+		return fmt.Errorf("cannot stream AllocationSet without a string table")
+	}
+
+	buff := util.NewBufferFromWriter(stream.writer)
+	ctx := NewEncodingContextFromBuffer(buff, stream.table.WriteSortedTo(buff))
+
+	if err := stream.encode(ctx, source); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
+}
+
+// encode writes each field of the source, in wire order.
+func (stream *AllocationSetWriteStream) encode(ctx *EncodingContext, source *AllocationSetSource) error {
+	buff := ctx.Buffer
+	buff.WriteUInt8(AllocationCodecVersion) // version
+
+	if source.Allocations.All == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1))             // write non-nil byte
+		buff.WriteInt(source.Allocations.Len) // source length
+	}
+	// --- [begin][write][streaming-map](map[string]*Allocation) ---
+	v2 := source.Allocations.ForEach(func(v0 string, v1 *Allocation) error {
+		if ctx.IsStringTable() {
+			v3 := ctx.Table.AddOrGet(v0)
+			buff.WriteInt(v3) // write table index
+		} else {
+			buff.WriteString(v0) // write string
+		}
+		if v1 == nil {
+			buff.WriteUInt8(uint8(0)) // write nil byte
+		} else {
+			buff.WriteUInt8(uint8(1)) // write non-nil byte
+			// --- [begin][write][struct](Allocation) ---
+			buff.WriteInt(0) // [compatibility, unused]
+			v4 := v1.MarshalBinaryWithContext(ctx)
+			if v4 != nil {
+				return v4
+			}
+			// --- [end][write][struct](Allocation) ---
+		}
+		return buff.Err()
+	})
+	if v2 != nil {
+		return fmt.Errorf("streaming AllocationSet.allocations: %w", v2)
+	}
+	// --- [end][write][streaming-map](map[string]*Allocation) ---
+	if source.ExternalKeys.All == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1))              // write non-nil byte
+		buff.WriteInt(source.ExternalKeys.Len) // source length
+	}
+	// --- [begin][write][streaming-map](map[string]bool) ---
+	v7 := source.ExternalKeys.ForEach(func(v5 string, v6 bool) error {
+		if ctx.IsStringTable() {
+			v8 := ctx.Table.AddOrGet(v5)
+			buff.WriteInt(v8) // write table index
+		} else {
+			buff.WriteString(v5) // write string
+		}
+		buff.WriteBool(v6)
+		return buff.Err()
+	})
+	if v7 != nil {
+		return fmt.Errorf("streaming AllocationSet.externalKeys: %w", v7)
+	}
+	// --- [end][write][streaming-map](map[string]bool) ---
+	if source.IdleKeys.All == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1))          // write non-nil byte
+		buff.WriteInt(source.IdleKeys.Len) // source length
+	}
+	// --- [begin][write][streaming-map](map[string]bool) ---
+	v11 := source.IdleKeys.ForEach(func(v9 string, v10 bool) error {
+		if ctx.IsStringTable() {
+			v12 := ctx.Table.AddOrGet(v9)
+			buff.WriteInt(v12) // write table index
+		} else {
+			buff.WriteString(v9) // write string
+		}
+		buff.WriteBool(v10)
+		return buff.Err()
+	})
+	if v11 != nil {
+		return fmt.Errorf("streaming AllocationSet.idleKeys: %w", v11)
+	}
+	// --- [end][write][streaming-map](map[string]bool) ---
+	if ctx.IsStringTable() {
+		v13 := ctx.Table.AddOrGet(source.FromSource)
+		buff.WriteInt(v13) // write table index
+	} else {
+		buff.WriteString(source.FromSource) // write string
+	}
+	// --- [begin][write][struct](Window) ---
+	buff.WriteInt(0) // [compatibility, unused]
+	v14 := source.Window.MarshalBinaryWithContext(ctx)
+	if v14 != nil {
+		return v14
+	}
+	// --- [end][write][struct](Window) ---
+	if source.Warnings.All == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1))          // write non-nil byte
+		buff.WriteInt(source.Warnings.Len) // source length
+	}
+	// --- [begin][write][streaming-slice]([]string) ---
+	v16 := source.Warnings.ForEach(func(v15 string) error {
+		if ctx.IsStringTable() {
+			v17 := ctx.Table.AddOrGet(v15)
+			buff.WriteInt(v17) // write table index
+		} else {
+			buff.WriteString(v15) // write string
+		}
+		return buff.Err()
+	})
+	if v16 != nil {
+		return fmt.Errorf("streaming AllocationSet.Warnings: %w", v16)
+	}
+	// --- [end][write][streaming-slice]([]string) ---
+	if source.Errors.All == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1))        // write non-nil byte
+		buff.WriteInt(source.Errors.Len) // source length
+	}
+	// --- [begin][write][streaming-slice]([]string) ---
+	v19 := source.Errors.ForEach(func(v18 string) error {
+		if ctx.IsStringTable() {
+			v20 := ctx.Table.AddOrGet(v18)
+			buff.WriteInt(v20) // write table index
+		} else {
+			buff.WriteString(v18) // write string
+		}
+		return buff.Err()
+	})
+	if v19 != nil {
+		return fmt.Errorf("streaming AllocationSet.Errors: %w", v19)
+	}
+	// --- [end][write][streaming-slice]([]string) ---
+
+	return nil
+}
+
+//--------------------------------------------------------------------------
 //  AllocationSetRange
 //--------------------------------------------------------------------------
 
@@ -1758,14 +1974,18 @@ func (target *AllocationSetRange) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this AllocationSetRange instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *AllocationSetRange) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this AllocationSetRange instance
@@ -1927,14 +2147,18 @@ func (target *Any) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this Any instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *Any) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this Any instance
@@ -2181,14 +2405,18 @@ func (target *AssetProperties) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this AssetProperties instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *AssetProperties) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this AssetProperties instance
@@ -2399,10 +2627,9 @@ func (target *AssetSet) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this AssetSet instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *AssetSet) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	// run a pre-pass to collect all strings into the string table and discard all writes to the main
 	// buffer. Then, we write the string table, sorted by number of repeated uses (descending), to the
@@ -2418,7 +2645,12 @@ func (target *AssetSet) MarshalBinaryTo(writer io.Writer) error {
 	tableWriter := prepass.WriteSortedTo(buff)
 	ctx := NewEncodingContextFromBuffer(buff, tableWriter)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this AssetSet instance
@@ -2933,6 +3165,195 @@ func (stream *AssetSetStream) Stream() iter.Seq2[bstream.BingenFieldInfo, *bstre
 }
 
 //--------------------------------------------------------------------------
+//  AssetSetWriteStream
+//--------------------------------------------------------------------------
+
+// AssetSetSource provides the fields of a AssetSet to a AssetSetWriteStream. Slices and maps are provided one
+// element at a time, so a AssetSet instance never has to exist. Fields that are not set are encoded as zero values.
+// There is no instance to pass to preProcessAssetSet, so it is not called: the fields must be provided as they
+// should be encoded.
+type AssetSetSource struct {
+	AggregateBy bstream.SliceSource[string]
+	Assets      bstream.MapSource[string, Asset]
+	FromSource  string
+	Window      Window
+	Warnings    bstream.SliceSource[string]
+	Errors      bstream.SliceSource[string]
+}
+
+// AssetSetWriteStream is a single use stream which encodes a AssetSet to an io.Writer from a AssetSetSource. The
+// encoding is the same as the encoding of a AssetSet instance with the same fields.
+type AssetSetWriteStream struct {
+	writer io.Writer
+	table  *stringtable.PrepassStringTableWriter
+}
+
+// NewAssetSetWriteStream creates a new AssetSetWriteStream, which encodes to the provided io.Writer.
+// The table must have already collected every string to be encoded, including map keys and empty strings. Encoding each
+// element with an EncodingContext for the table and io.Discard collects exactly the strings that element uses. The stream
+// writes the table, so it cannot be used again.
+func NewAssetSetWriteStream(table *stringtable.PrepassStringTableWriter, writer io.Writer) bstream.BingenWriteStream[AssetSetSource] {
+	return &AssetSetWriteStream{
+		writer: writer,
+		table:  table,
+	}
+}
+
+// Stream encodes each field of the source to the io.Writer. If an error is returned, the io.Writer may contain a partial
+// encoding.
+func (stream *AssetSetWriteStream) Stream(source *AssetSetSource) (err error) {
+	// panics are recovered and propagated as errors
+	defer func() {
+		if r := recover(); r != nil {
+			if e, ok := r.(error); ok {
+				err = e
+			} else if s, ok := r.(string); ok {
+				err = fmt.Errorf("unexpected panic: %s", s)
+			} else {
+				err = fmt.Errorf("unexpected panic: %+v", r)
+			}
+		}
+	}()
+
+	if source == nil {
+		return fmt.Errorf("cannot stream AssetSet from a nil source")
+	}
+	if stream.table == nil {
+		return fmt.Errorf("cannot stream AssetSet without a string table")
+	}
+
+	buff := util.NewBufferFromWriter(stream.writer)
+	ctx := NewEncodingContextFromBuffer(buff, stream.table.WriteSortedTo(buff))
+
+	if err := stream.encode(ctx, source); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
+}
+
+// encode writes each field of the source, in wire order.
+func (stream *AssetSetWriteStream) encode(ctx *EncodingContext, source *AssetSetSource) error {
+	buff := ctx.Buffer
+	buff.WriteUInt8(AssetsCodecVersion) // version
+
+	if source.AggregateBy.All == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1))             // write non-nil byte
+		buff.WriteInt(source.AggregateBy.Len) // source length
+	}
+	// --- [begin][write][streaming-slice]([]string) ---
+	v1 := source.AggregateBy.ForEach(func(v0 string) error {
+		if ctx.IsStringTable() {
+			v2 := ctx.Table.AddOrGet(v0)
+			buff.WriteInt(v2) // write table index
+		} else {
+			buff.WriteString(v0) // write string
+		}
+		return buff.Err()
+	})
+	if v1 != nil {
+		return fmt.Errorf("streaming AssetSet.aggregateBy: %w", v1)
+	}
+	// --- [end][write][streaming-slice]([]string) ---
+	if source.Assets.All == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1))        // write non-nil byte
+		buff.WriteInt(source.Assets.Len) // source length
+	}
+	// --- [begin][write][streaming-map](map[string]Asset) ---
+	v5 := source.Assets.ForEach(func(v3 string, v4 Asset) error {
+		if ctx.IsStringTable() {
+			v6 := ctx.Table.AddOrGet(v3)
+			buff.WriteInt(v6) // write table index
+		} else {
+			buff.WriteString(v3) // write string
+		}
+		if v4 == nil {
+			buff.WriteUInt8(uint8(0)) // write nil byte
+		} else {
+			buff.WriteUInt8(uint8(1)) // write non-nil byte
+			// --- [begin][write][interface](Asset) ---
+			v7 := reflect.ValueOf(v4).Interface()
+			v8, v9 := v7.(BinEncoder)
+			if !v9 {
+				return fmt.Errorf("type: %s does not implement %s.BinEncoder", typeToString(v4), GeneratorPackageName)
+			}
+			buff.WriteString(typeToString(v4))
+			buff.WriteInt(0) // [compatibility, unused]
+			v10 := v8.MarshalBinaryWithContext(ctx)
+			if v10 != nil {
+				return v10
+			}
+			// --- [end][write][interface](Asset) ---
+		}
+		return buff.Err()
+	})
+	if v5 != nil {
+		return fmt.Errorf("streaming AssetSet.assets: %w", v5)
+	}
+	// --- [end][write][streaming-map](map[string]Asset) ---
+	if ctx.IsStringTable() {
+		v11 := ctx.Table.AddOrGet(source.FromSource)
+		buff.WriteInt(v11) // write table index
+	} else {
+		buff.WriteString(source.FromSource) // write string
+	}
+	// --- [begin][write][struct](Window) ---
+	buff.WriteInt(0) // [compatibility, unused]
+	v12 := source.Window.MarshalBinaryWithContext(ctx)
+	if v12 != nil {
+		return v12
+	}
+	// --- [end][write][struct](Window) ---
+	if source.Warnings.All == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1))          // write non-nil byte
+		buff.WriteInt(source.Warnings.Len) // source length
+	}
+	// --- [begin][write][streaming-slice]([]string) ---
+	v14 := source.Warnings.ForEach(func(v13 string) error {
+		if ctx.IsStringTable() {
+			v15 := ctx.Table.AddOrGet(v13)
+			buff.WriteInt(v15) // write table index
+		} else {
+			buff.WriteString(v13) // write string
+		}
+		return buff.Err()
+	})
+	if v14 != nil {
+		return fmt.Errorf("streaming AssetSet.Warnings: %w", v14)
+	}
+	// --- [end][write][streaming-slice]([]string) ---
+	if source.Errors.All == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1))        // write non-nil byte
+		buff.WriteInt(source.Errors.Len) // source length
+	}
+	// --- [begin][write][streaming-slice]([]string) ---
+	v17 := source.Errors.ForEach(func(v16 string) error {
+		if ctx.IsStringTable() {
+			v18 := ctx.Table.AddOrGet(v16)
+			buff.WriteInt(v18) // write table index
+		} else {
+			buff.WriteString(v16) // write string
+		}
+		return buff.Err()
+	})
+	if v17 != nil {
+		return fmt.Errorf("streaming AssetSet.Errors: %w", v17)
+	}
+	// --- [end][write][streaming-slice]([]string) ---
+
+	return nil
+}
+
+//--------------------------------------------------------------------------
 //  AssetSetRange
 //--------------------------------------------------------------------------
 
@@ -2950,14 +3371,18 @@ func (target *AssetSetRange) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this AssetSetRange instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *AssetSetRange) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this AssetSetRange instance
@@ -3119,14 +3544,18 @@ func (target *Breakdown) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this Breakdown instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *Breakdown) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this Breakdown instance
@@ -3241,14 +3670,18 @@ func (target *Cloud) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this Cloud instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *Cloud) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this Cloud instance
@@ -3499,14 +3932,18 @@ func (target *ClusterManagement) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this ClusterManagement instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *ClusterManagement) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this ClusterManagement instance
@@ -3709,14 +4146,18 @@ func (target *Disk) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this Disk instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *Disk) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this Disk instance
@@ -3998,14 +4439,18 @@ func (target *LoadBalancer) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this LoadBalancer instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *LoadBalancer) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this LoadBalancer instance
@@ -4252,14 +4697,18 @@ func (target *Network) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this Network instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *Network) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this Network instance
@@ -4506,14 +4955,18 @@ func (target *Node) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this Node instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *Node) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this Node instance
@@ -4860,14 +5313,18 @@ func (target *PVAllocation) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this PVAllocation instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *PVAllocation) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this PVAllocation instance
@@ -4974,14 +5431,18 @@ func (target *PVKey) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this PVKey instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *PVKey) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this PVKey instance
@@ -5108,14 +5569,18 @@ func (target *RawAllocationOnlyData) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this RawAllocationOnlyData instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *RawAllocationOnlyData) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this RawAllocationOnlyData instance
@@ -5222,14 +5687,18 @@ func (target *SharedAsset) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this SharedAsset instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *SharedAsset) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this SharedAsset instance
@@ -5432,14 +5901,18 @@ func (target *Window) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this Window instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *Window) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this Window instance

@@ -26,7 +26,7 @@ public record Network(AssetProperties properties, Map<String, String> labels, Of
     }
 
     /** 
-     * Mutable builder the decoder uses to accumulate fields and apply defaults. 
+     * Mutable builder for {@link Network}. 
      */
     public static final class Builder {
         private AssetProperties properties;

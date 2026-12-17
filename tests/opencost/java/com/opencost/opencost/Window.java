@@ -25,7 +25,7 @@ public record Window(OffsetDateTime start, OffsetDateTime end) {
     }
 
     /** 
-     * Mutable builder the decoder uses to accumulate fields and apply defaults. 
+     * Mutable builder for {@link Window}. 
      */
     public static final class Builder {
         private OffsetDateTime start;

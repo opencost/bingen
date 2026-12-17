@@ -25,7 +25,7 @@ public record AssetSetRange(List<AssetSet> assets, String fromStore) {
     }
 
     /** 
-     * Mutable builder the decoder uses to accumulate fields and apply defaults. 
+     * Mutable builder for {@link AssetSetRange}. 
      */
     public static final class Builder {
         private List<AssetSet> assets;

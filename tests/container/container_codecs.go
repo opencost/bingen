@@ -328,14 +328,18 @@ func (target *Container) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this Container instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *Container) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this Container instance

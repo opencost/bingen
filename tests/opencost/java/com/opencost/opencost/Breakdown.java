@@ -24,7 +24,7 @@ public record Breakdown(double idle, double other, double system, double user) {
     }
 
     /** 
-     * Mutable builder the decoder uses to accumulate fields and apply defaults. 
+     * Mutable builder for {@link Breakdown}. 
      */
     public static final class Builder {
         private double idle;

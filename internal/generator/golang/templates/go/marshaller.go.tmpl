@@ -26,10 +26,9 @@ func (target *{{ .Type.Name }}) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this {{ .Type.Name }} instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *{{ .Type.Name }}) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 {{ if .Context.IsStringTable }}
 	// run a pre-pass to collect all strings into the string table and discard all writes to the main
@@ -49,7 +48,12 @@ func (target *{{ .Type.Name }}) MarshalBinaryTo(writer io.Writer) error {
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 {{- end }}
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this {{ .Type.Name }} instance

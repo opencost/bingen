@@ -114,11 +114,8 @@ func streamRaw(e *Emit, b StreamBackend, t types.GenType) {
 		// element; any other alias is fully read and yielded as a single value.
 		// Collections re-enter streamType (not streamRaw) so the underlying nil
 		// flag is consumed, mirroring encodeType/decodeInto.
-		inner := t.(*types.AliasType).Alias
-		innerCode := inner.Code()
-
-		if innerCode == types.TypeSlice || innerCode == types.TypeMap {
-			streamType(e, b, inner)
+		if collection, ok := streamedCollection(t); ok {
+			streamType(e, b, collection)
 			return
 		}
 		streamSingle(e, b, t)
@@ -126,6 +123,17 @@ func streamRaw(e *Emit, b StreamBackend, t types.GenType) {
 	default:
 		streamSingle(e, b, t)
 	}
+}
+
+// streamedCollection returns the slice or map type that t, or the type it is an alias of, is
+// streamed as one element at a time. It is shared by the read and write streams, so that both
+// treat the same types as collections.
+func streamedCollection(t types.GenType) (types.GenType, bool) {
+	if at, ok := t.(*types.AliasType); ok {
+		t = at.Alias
+	}
+	code := t.Code()
+	return t, code == types.TypeSlice || code == types.TypeMap
 }
 
 // streamSingle reads a whole value into a new variable and yields it to the consumer.

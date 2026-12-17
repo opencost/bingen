@@ -328,10 +328,9 @@ func (target *Doc) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this Doc instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *Doc) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	// run a pre-pass to collect all strings into the string table and discard all writes to the main
 	// buffer. Then, we write the string table, sorted by number of repeated uses (descending), to the
@@ -347,7 +346,12 @@ func (target *Doc) MarshalBinaryTo(writer io.Writer) error {
 	tableWriter := prepass.WriteSortedTo(buff)
 	ctx := NewEncodingContextFromBuffer(buff, tableWriter)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this Doc instance
@@ -371,29 +375,31 @@ func (target *Doc) MarshalBinaryWithContext(ctx *EncodingContext) (err error) {
 
 	if ctx.IsStringTable() {
 		v0 := ctx.Table.AddOrGet(target.Title)
-		buff.WriteInt(v0)
+		buff.WriteInt(v0) // write table index
 	} else {
-		buff.WriteString(target.Title)
+		buff.WriteString(target.Title) // write string
 	}
 	if target.Tags == nil {
-		buff.WriteUInt8(uint8(0))
+		buff.WriteUInt8(uint8(0)) // write nil byte
 	} else {
-		buff.WriteUInt8(uint8(1))
-		buff.WriteInt(len(target.Tags))
+		buff.WriteUInt8(uint8(1)) // write non-nil byte
+		// --- [begin][write][slice]([]string) ---
+		buff.WriteInt(len(target.Tags)) // slice length
 		for v1 := range target.Tags {
 			if ctx.IsStringTable() {
 				v2 := ctx.Table.AddOrGet(target.Tags[v1])
-				buff.WriteInt(v2)
+				buff.WriteInt(v2) // write table index
 			} else {
-				buff.WriteString(target.Tags[v1])
+				buff.WriteString(target.Tags[v1]) // write string
 			}
 		}
+		// --- [end][write][slice]([]string) ---
 	}
 	if ctx.IsStringTable() {
 		v3 := ctx.Table.AddOrGet(target.Author)
-		buff.WriteInt(v3)
+		buff.WriteInt(v3) // write table index
 	} else {
-		buff.WriteString(target.Author)
+		buff.WriteString(target.Author) // write string
 	}
 
 	return nil
@@ -452,36 +458,38 @@ func (target *Doc) UnmarshalBinaryWithContext(ctx *DecodingContext) (err error) 
 
 	var v0 string
 	if ctx.IsStringTable() {
-		v1 := buff.ReadInt()
+		v1 := buff.ReadInt() // read string index
 		v0 = ctx.Table.At(v1)
 	} else {
-		v0 = buff.ReadString()
+		v0 = buff.ReadString() // read string
 	}
 	target.Title = v0
 	var v2 []string
 	if buff.ReadUInt8() == uint8(0) {
 		v2 = nil
 	} else {
-		v3 := buff.ReadInt()
+		// --- [begin][read][slice]([]string) ---
+		v3 := buff.ReadInt() // slice len
 		v2 = make([]string, v3)
 		for v4 := range v3 {
 			var v5 string
 			if ctx.IsStringTable() {
-				v6 := buff.ReadInt()
+				v6 := buff.ReadInt() // read string index
 				v5 = ctx.Table.At(v6)
 			} else {
-				v5 = buff.ReadString()
+				v5 = buff.ReadString() // read string
 			}
 			v2[v4] = v5
 		}
+		// --- [end][read][slice]([]string) ---
 	}
 	target.Tags = v2
 	var v7 string
 	if ctx.IsStringTable() {
-		v8 := buff.ReadInt()
+		v8 := buff.ReadInt() // read string index
 		v7 = ctx.Table.At(v8)
 	} else {
-		v7 = buff.ReadString()
+		v7 = buff.ReadString() // read string
 	}
 	target.Author = v7
 

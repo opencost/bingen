@@ -357,14 +357,18 @@ func (target *Holder) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this Holder instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *Holder) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this Holder instance
@@ -844,6 +848,159 @@ func (stream *HolderStream) Stream() iter.Seq2[bstream.BingenFieldInfo, *bstream
 }
 
 //--------------------------------------------------------------------------
+//  HolderWriteStream
+//--------------------------------------------------------------------------
+
+// HolderSource provides the fields of a Holder to a HolderWriteStream. Slices and maps are provided one
+// element at a time, so a Holder instance never has to exist. Fields that are not set are encoded as zero values.
+type HolderSource struct {
+	In    InnerAlias
+	Ptr   *InnerAlias
+	List  bstream.SliceSource[InnerAlias]
+	ByKey bstream.MapSource[string, InnerAlias]
+	Outer OuterAlias
+}
+
+// HolderWriteStream is a single use stream which encodes a Holder to an io.Writer from a HolderSource. The
+// encoding is the same as the encoding of a Holder instance with the same fields.
+type HolderWriteStream struct {
+	writer io.Writer
+}
+
+// NewHolderWriteStream creates a new HolderWriteStream, which encodes to the provided io.Writer.
+func NewHolderWriteStream(writer io.Writer) bstream.BingenWriteStream[HolderSource] {
+	return &HolderWriteStream{
+		writer: writer,
+	}
+}
+
+// Stream encodes each field of the source to the io.Writer. If an error is returned, the io.Writer may contain a partial
+// encoding.
+func (stream *HolderWriteStream) Stream(source *HolderSource) (err error) {
+	// panics are recovered and propagated as errors
+	defer func() {
+		if r := recover(); r != nil {
+			if e, ok := r.(error); ok {
+				err = e
+			} else if s, ok := r.(string); ok {
+				err = fmt.Errorf("unexpected panic: %s", s)
+			} else {
+				err = fmt.Errorf("unexpected panic: %+v", r)
+			}
+		}
+	}()
+
+	if source == nil {
+		return fmt.Errorf("cannot stream Holder from a nil source")
+	}
+
+	buff := util.NewBufferFromWriter(stream.writer)
+	ctx := NewEncodingContextFromBuffer(buff, nil)
+
+	if err := stream.encode(ctx, source); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
+}
+
+// encode writes each field of the source, in wire order.
+func (stream *HolderWriteStream) encode(ctx *EncodingContext, source *HolderSource) error {
+	buff := ctx.Buffer
+	buff.WriteUInt8(AliasStructCodecVersion) // version
+
+	// --- [begin][write][alias](InnerAlias) ---
+	// --- [begin][write][struct](Inner) ---
+	buff.WriteInt(0) // [compatibility, unused]
+	v0 := (*(*Inner)(&source.In)).MarshalBinaryWithContext(ctx)
+	if v0 != nil {
+		return v0
+	}
+	// --- [end][write][struct](Inner) ---
+	// --- [end][write][alias](InnerAlias) ---
+	if source.Ptr == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1)) // write non-nil byte
+		// --- [begin][write][alias](InnerAlias) ---
+		// --- [begin][write][struct](Inner) ---
+		buff.WriteInt(0) // [compatibility, unused]
+		v1 := (*(*Inner)(source.Ptr)).MarshalBinaryWithContext(ctx)
+		if v1 != nil {
+			return v1
+		}
+		// --- [end][write][struct](Inner) ---
+		// --- [end][write][alias](InnerAlias) ---
+	}
+	if source.List.All == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1))      // write non-nil byte
+		buff.WriteInt(source.List.Len) // source length
+	}
+	// --- [begin][write][streaming-slice]([]InnerAlias) ---
+	v3 := source.List.ForEach(func(v2 InnerAlias) error {
+		// --- [begin][write][alias](InnerAlias) ---
+		// --- [begin][write][struct](Inner) ---
+		buff.WriteInt(0) // [compatibility, unused]
+		v4 := (*(*Inner)(&v2)).MarshalBinaryWithContext(ctx)
+		if v4 != nil {
+			return v4
+		}
+		// --- [end][write][struct](Inner) ---
+		// --- [end][write][alias](InnerAlias) ---
+		return buff.Err()
+	})
+	if v3 != nil {
+		return fmt.Errorf("streaming Holder.List: %w", v3)
+	}
+	// --- [end][write][streaming-slice]([]InnerAlias) ---
+	if source.ByKey.All == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1))       // write non-nil byte
+		buff.WriteInt(source.ByKey.Len) // source length
+	}
+	// --- [begin][write][streaming-map](map[string]InnerAlias) ---
+	v7 := source.ByKey.ForEach(func(v5 string, v6 InnerAlias) error {
+		if ctx.IsStringTable() {
+			v8 := ctx.Table.AddOrGet(v5)
+			buff.WriteInt(v8) // write table index
+		} else {
+			buff.WriteString(v5) // write string
+		}
+		// --- [begin][write][alias](InnerAlias) ---
+		// --- [begin][write][struct](Inner) ---
+		buff.WriteInt(0) // [compatibility, unused]
+		v9 := (*(*Inner)(&v6)).MarshalBinaryWithContext(ctx)
+		if v9 != nil {
+			return v9
+		}
+		// --- [end][write][struct](Inner) ---
+		// --- [end][write][alias](InnerAlias) ---
+		return buff.Err()
+	})
+	if v7 != nil {
+		return fmt.Errorf("streaming Holder.ByKey: %w", v7)
+	}
+	// --- [end][write][streaming-map](map[string]InnerAlias) ---
+	// --- [begin][write][alias](OuterAlias) ---
+	// --- [begin][write][alias](InnerAlias) ---
+	// --- [begin][write][struct](Inner) ---
+	buff.WriteInt(0) // [compatibility, unused]
+	v10 := (*(*Inner)((*InnerAlias)(&source.Outer))).MarshalBinaryWithContext(ctx)
+	if v10 != nil {
+		return v10
+	}
+	// --- [end][write][struct](Inner) ---
+	// --- [end][write][alias](InnerAlias) ---
+	// --- [end][write][alias](OuterAlias) ---
+
+	return nil
+}
+
+//--------------------------------------------------------------------------
 //  Inner
 //--------------------------------------------------------------------------
 
@@ -861,14 +1018,18 @@ func (target *Inner) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this Inner instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *Inner) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this Inner instance

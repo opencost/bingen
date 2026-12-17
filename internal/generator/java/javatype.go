@@ -134,14 +134,14 @@ func JavaFieldName(goName string) string {
 	return name
 }
 
-// requiredImports returns the sorted set of imports required by the struct's
-// fields: java.util collections and any external-type imports recursing into
-// nested element types.
-func requiredImports(st *types.StructType) []string {
-	need := util.NewSet[string]()
+// requiredImports returns the sorted set of imports required to name the
+// provided types, in addition to extra: java.util collections and any
+// external-type imports recursing into nested element types.
+func requiredImports(named []types.GenType, extra ...string) []string {
+	need := util.NewSetFromSlice(extra)
 
-	for _, f := range st.Fields {
-		types.WalkType(f.Type, func(t types.GenType) {
+	for _, n := range named {
+		types.WalkType(n, func(t types.GenType) {
 			switch t.Code() {
 			case types.TypeSlice:
 				need.Insert(JavaListType)

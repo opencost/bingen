@@ -2,10 +2,12 @@ package test
 
 import (
 	"bytes"
+	"io"
 	"reflect"
 	"testing"
 	"time"
 
+	bstream "github.com/opencost/bingen/pkg/stream"
 	"github.com/opencost/bingen/tests/aliasdefault"
 	"github.com/opencost/bingen/tests/aliases"
 	"github.com/opencost/bingen/tests/aliashook"
@@ -154,15 +156,24 @@ func legacyAliasDefaultPayload(t *testing.T) []byte {
 // TestDecode_AliasDefaults decodes a version 1 payload into the version 2
 // Holder: each alias-typed field takes its underlying type's default (or the
 // explicit default), and nilable underlying types stay nil rather than empty.
+// ForwardHolder must decode to the same values.
 func TestDecode_AliasDefaults(t *testing.T) {
+	want := aliasdefault.Holder{Name: "h", Score: 5, Note: "foo", On: true}
+
 	var got aliasdefault.Holder
 	if err := got.UnmarshalBinary(legacyAliasDefaultPayload(t)); err != nil {
 		t.Fatalf("UnmarshalBinary: %v", err)
 	}
-
-	want := aliasdefault.Holder{Name: "h", Score: 5, Note: "foo", On: true}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("decoded = %#v, want %#v", got, want)
+		t.Errorf("decoded = %#v, want %#v", got, want)
+	}
+
+	var forward aliasdefault.ForwardHolder
+	if err := forward.UnmarshalBinary(legacyAliasDefaultPayload(t)); err != nil {
+		t.Fatalf("ForwardHolder UnmarshalBinary: %v", err)
+	}
+	if got := aliasdefault.Holder(forward); !reflect.DeepEqual(got, want) {
+		t.Errorf("decoded ForwardHolder = %#v, want %#v", got, want)
 	}
 }
 
@@ -170,42 +181,49 @@ func TestDecode_AliasDefaults(t *testing.T) {
 // Holder streamer: every alias-typed field yields its default, typed as the
 // alias, exactly as its underlying type would.
 func TestStream_AliasDefaults(t *testing.T) {
-	stream := aliasdefault.NewHolderStream(bytes.NewReader(legacyAliasDefaultPayload(t)))
-	defer stream.Close()
+	for name, newStream := range map[string]func(io.Reader) bstream.BingenStream{
+		"Holder":        aliasdefault.NewHolderStream,
+		"ForwardHolder": aliasdefault.NewForwardHolderStream,
+	} {
+		t.Run(name, func(t *testing.T) {
+			stream := newStream(bytes.NewReader(legacyAliasDefaultPayload(t)))
+			defer stream.Close()
 
-	var fields []string
-	got := map[string]any{}
-	for fi, v := range stream.Stream() {
-		fields = append(fields, fi.Name)
-		if v == nil {
-			got[fi.Name] = nil
-			continue
-		}
-		got[fi.Name] = v.Value
-	}
-	if err := stream.Error(); err != nil {
-		t.Fatalf("stream error: %v", err)
-	}
+			var fields []string
+			got := map[string]any{}
+			for fi, v := range stream.Stream() {
+				fields = append(fields, fi.Name)
+				if v == nil {
+					got[fi.Name] = nil
+					continue
+				}
+				got[fi.Name] = v.Value
+			}
+			if err := stream.Error(); err != nil {
+				t.Fatalf("stream error: %v", err)
+			}
 
-	wantFields := []string{"Name", "Age", "Score", "Label", "Note", "Flag", "On", "Tags", "Attrs", "Ptr"}
-	if !reflect.DeepEqual(fields, wantFields) {
-		t.Fatalf("streamed fields = %v, want %v", fields, wantFields)
-	}
+			wantFields := []string{"Name", "Age", "Score", "Label", "Note", "Flag", "On", "Tags", "Attrs", "Ptr"}
+			if !reflect.DeepEqual(fields, wantFields) {
+				t.Fatalf("streamed fields = %v, want %v", fields, wantFields)
+			}
 
-	want := map[string]any{
-		"Name":  "h",
-		"Age":   aliasdefault.Age(0),
-		"Score": aliasdefault.Age(5),
-		"Label": aliasdefault.Label(""),
-		"Note":  aliasdefault.Label("foo"),
-		"Flag":  aliasdefault.Flag(false),
-		"On":    aliasdefault.Flag(true),
-		"Tags":  nil,
-		"Attrs": nil,
-		"Ptr":   nil,
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("streamed values = %#v, want %#v", got, want)
+			want := map[string]any{
+				"Name":  "h",
+				"Age":   aliasdefault.Age(0),
+				"Score": aliasdefault.Age(5),
+				"Label": aliasdefault.Label(""),
+				"Note":  aliasdefault.Label("foo"),
+				"Flag":  aliasdefault.Flag(false),
+				"On":    aliasdefault.Flag(true),
+				"Tags":  nil,
+				"Attrs": nil,
+				"Ptr":   nil,
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("streamed values = %#v, want %#v", got, want)
+			}
+		})
 	}
 }
 

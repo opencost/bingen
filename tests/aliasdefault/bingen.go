@@ -11,5 +11,6 @@ package aliasdefault
 // @bingen:generate:Tags
 // @bingen:generate:Attrs
 // @bingen:generate:IntPtr
+// @bingen:generate[streamable]:ForwardHolder
 // @bingen:generate[streamable]:Holder
 // @bingen:end

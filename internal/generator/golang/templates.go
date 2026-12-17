@@ -27,6 +27,10 @@ const (
 	// BingenStreamerTemplate is the template name for the binary streaming generation. It contains variations
 	// to the unmarshalling generation as well as calls into the unmarshalling template.
 	BingenStreamerTemplate = "streamer.go.tmpl"
+
+	// BingenWriteStreamerTemplate is the template name for the streaming marshalling generation. It
+	// contains the source type that provides the fields to encode, and the write stream itself.
+	BingenWriteStreamerTemplate = "writestreamer.go.tmpl"
 )
 
 //go:embed templates/go/*.tmpl
@@ -79,6 +83,15 @@ type StreamParams struct {
 	Body    string
 }
 
+// WriteStreamParams contains the parameters passed to the write streamer skeleton: the generator
+// context, the type being streamed, the fields of its source, and the field-encoding Body.
+type WriteStreamParams struct {
+	Context GeneratorContext
+	Type    types.GenType
+	Fields  []SourceField
+	Body    string
+}
+
 // SupportParams contains the general set of parameters to pass to the support generator. This includes code
 // that supports all bingen operations.
 type SupportParams struct {
@@ -109,4 +122,9 @@ func WriteUnmarshallerTemplate(writer io.Writer, params UnmarshallerParams) erro
 // WriteStreamerTemplate writes all of the streaming unmarshalling code to the provided `io.Writer`
 func WriteStreamerTemplate(writer io.Writer, params StreamParams) error {
 	return goBingenTemplates.ExecuteTemplate(writer, BingenStreamerTemplate, params)
+}
+
+// WriteWriteStreamerTemplate writes the streaming marshalling code to the provided `io.Writer`
+func WriteWriteStreamerTemplate(writer io.Writer, params WriteStreamParams) error {
+	return goBingenTemplates.ExecuteTemplate(writer, BingenWriteStreamerTemplate, params)
 }

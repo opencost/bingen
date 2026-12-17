@@ -10,28 +10,43 @@
 
 package {{ .RuntimePackage }};
 
+import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Little-endian binary write buffer backed by a {@link ByteArrayOutputStream}.
+ * Little-endian binary write buffer, which either holds everything written to it
+ * in memory, or writes it to an {@link OutputStream}. A failure to write to the
+ * stream is thrown as an {@link UncheckedIOException}.
  *
  * <p>Not thread-safe.
  */
 public final class WriteBuffer {
     private static final int MAX_STRING_BYTES = 0xFFFF;
 
-    private final ByteArrayOutputStream bos;
+    private final OutputStream out;
 
-    private WriteBuffer() {
-        this.bos = new ByteArrayOutputStream(64);
+    private WriteBuffer(OutputStream out) {
+        this.out = out;
     }
 
     /** 
-     * Creates a new empty write buffer. 
+     * Creates a new empty write buffer, which is held in memory. 
      */
     public static WriteBuffer create() {
-        return new WriteBuffer();
+        return new WriteBuffer(new ByteArrayOutputStream(64));
+    }
+
+    /**
+     * Creates a write buffer that writes to the stream in small chunks. Call
+     * {@link #flush} once finished, to write the last one. The caller retains
+     * ownership of the stream and is responsible for closing it.
+     */
+    public static WriteBuffer toStream(OutputStream stream) {
+        return new WriteBuffer(new BufferedOutputStream(stream));
     }
 
     //--------------------------------------------------------------------------
@@ -42,7 +57,7 @@ public final class WriteBuffer {
      * Writes a boolean as a single byte (0 or 1). 
      */
     public void writeBool(boolean v) {
-        bos.write(v ? 1 : 0);
+        write(v ? 1 : 0);
     }
 
     /** 
@@ -56,39 +71,39 @@ public final class WriteBuffer {
      * Writes a single byte 
      */
     public void writeInt8(byte v) {
-        bos.write(v);
+        write(v);
     }
 
     /** 
      * Writes a 16-bit signed integer
      */
     public void writeInt16(short v) {
-        bos.write(v & 0xFF);
-        bos.write((v >>> 8) & 0xFF);
+        write(v & 0xFF);
+        write((v >>> 8) & 0xFF);
     }
 
     /** 
      * Writes a 32-bit signed integer
      */
     public void writeInt32(int v) {
-        bos.write(v & 0xFF);
-        bos.write((v >>> 8) & 0xFF);
-        bos.write((v >>> 16) & 0xFF);
-        bos.write((v >>> 24) & 0xFF);
+        write(v & 0xFF);
+        write((v >>> 8) & 0xFF);
+        write((v >>> 16) & 0xFF);
+        write((v >>> 24) & 0xFF);
     }
 
     /** 
      * Writes a 64-bit signed integer
      */
     public void writeInt64(long v) {
-        bos.write((int) (v & 0xFF));
-        bos.write((int) ((v >>> 8) & 0xFF));
-        bos.write((int) ((v >>> 16) & 0xFF));
-        bos.write((int) ((v >>> 24) & 0xFF));
-        bos.write((int) ((v >>> 32) & 0xFF));
-        bos.write((int) ((v >>> 40) & 0xFF));
-        bos.write((int) ((v >>> 48) & 0xFF));
-        bos.write((int) ((v >>> 56) & 0xFF));
+        write((int) (v & 0xFF));
+        write((int) ((v >>> 8) & 0xFF));
+        write((int) ((v >>> 16) & 0xFF));
+        write((int) ((v >>> 24) & 0xFF));
+        write((int) ((v >>> 32) & 0xFF));
+        write((int) ((v >>> 40) & 0xFF));
+        write((int) ((v >>> 48) & 0xFF));
+        write((int) ((v >>> 56) & 0xFF));
     }
 
     /** 
@@ -102,7 +117,7 @@ public final class WriteBuffer {
      * Writes an 8-bit unsigned value (0–255). 
      */
     public void writeUInt8(int v) {
-        bos.write(v);
+        write(v);
     }
 
     /** 
@@ -148,14 +163,14 @@ public final class WriteBuffer {
         byte[] strBytes = s.getBytes(StandardCharsets.UTF_8);
         int len = Math.min(strBytes.length, MAX_STRING_BYTES);
         writeUInt16(len);
-        bos.write(strBytes, 0, len);
+        write(strBytes, len);
     }
 
     /** 
      * Writes the raw byte array contents into the buffer. 
      */
     public void writeBytes(byte[] bytes) {
-        bos.write(bytes, 0, bytes.length);
+        write(bytes, bytes.length);
     }
 
     //--------------------------------------------------------------------------
@@ -163,9 +178,40 @@ public final class WriteBuffer {
     //--------------------------------------------------------------------------
 
     /** 
-     * Returns a copy of all bytes written so far. 
+     * Returns a copy of all bytes written so far. It throws if the buffer writes
+     * to a stream, since they are not kept. 
      */
     public byte[] bytes() {
-        return bos.toByteArray();
+        if (out instanceof ByteArrayOutputStream bos) {
+            return bos.toByteArray();
+        }
+        throw new IllegalStateException("bytes are not available from a buffer that writes to a stream");
+    }
+
+    /** 
+     * Writes any remaining bytes to the stream. 
+     */
+    public void flush() {
+        try {
+            out.flush();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private void write(int b) {
+        try {
+            out.write(b);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private void write(byte[] bytes, int length) {
+        try {
+            out.write(bytes, 0, length);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 }

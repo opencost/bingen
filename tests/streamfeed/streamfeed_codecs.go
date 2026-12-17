@@ -356,14 +356,18 @@ func (target *Feed) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this Feed instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *Feed) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this Feed instance
@@ -387,44 +391,48 @@ func (target *Feed) MarshalBinaryWithContext(ctx *EncodingContext) (err error) {
 
 	if ctx.IsStringTable() {
 		v0 := ctx.Table.AddOrGet(target.Name)
-		buff.WriteInt(v0)
+		buff.WriteInt(v0) // write table index
 	} else {
-		buff.WriteString(target.Name)
+		buff.WriteString(target.Name) // write string
 	}
 	if target.Tags == nil {
-		buff.WriteUInt8(uint8(0))
+		buff.WriteUInt8(uint8(0)) // write nil byte
 	} else {
-		buff.WriteUInt8(uint8(1))
-		buff.WriteInt(len(target.Tags))
+		buff.WriteUInt8(uint8(1)) // write non-nil byte
+		// --- [begin][write][slice]([]string) ---
+		buff.WriteInt(len(target.Tags)) // slice length
 		for v1 := range target.Tags {
 			if ctx.IsStringTable() {
 				v2 := ctx.Table.AddOrGet(target.Tags[v1])
-				buff.WriteInt(v2)
+				buff.WriteInt(v2) // write table index
 			} else {
-				buff.WriteString(target.Tags[v1])
+				buff.WriteString(target.Tags[v1]) // write string
 			}
 		}
+		// --- [end][write][slice]([]string) ---
 	}
 	buff.WriteInt(target.Count)
 	if target.Meta == nil {
-		buff.WriteUInt8(uint8(0))
+		buff.WriteUInt8(uint8(0)) // write nil byte
 	} else {
-		buff.WriteUInt8(uint8(1))
-		buff.WriteInt(len(target.Meta))
+		buff.WriteUInt8(uint8(1)) // write non-nil byte
+		// --- [begin][write][map](map[string]string) ---
+		buff.WriteInt(len(target.Meta)) // map length
 		for v3, v4 := range target.Meta {
 			if ctx.IsStringTable() {
 				v5 := ctx.Table.AddOrGet(v3)
-				buff.WriteInt(v5)
+				buff.WriteInt(v5) // write table index
 			} else {
-				buff.WriteString(v3)
+				buff.WriteString(v3) // write string
 			}
 			if ctx.IsStringTable() {
 				v6 := ctx.Table.AddOrGet(v4)
-				buff.WriteInt(v6)
+				buff.WriteInt(v6) // write table index
 			} else {
-				buff.WriteString(v4)
+				buff.WriteString(v4) // write string
 			}
 		}
+		// --- [end][write][map](map[string]string) ---
 	}
 
 	return nil
@@ -483,28 +491,30 @@ func (target *Feed) UnmarshalBinaryWithContext(ctx *DecodingContext) (err error)
 
 	var v0 string
 	if ctx.IsStringTable() {
-		v1 := buff.ReadInt()
+		v1 := buff.ReadInt() // read string index
 		v0 = ctx.Table.At(v1)
 	} else {
-		v0 = buff.ReadString()
+		v0 = buff.ReadString() // read string
 	}
 	target.Name = v0
 	var v2 []string
 	if buff.ReadUInt8() == uint8(0) {
 		v2 = nil
 	} else {
-		v3 := buff.ReadInt()
+		// --- [begin][read][slice]([]string) ---
+		v3 := buff.ReadInt() // slice len
 		v2 = make([]string, v3)
 		for v4 := range v3 {
 			var v5 string
 			if ctx.IsStringTable() {
-				v6 := buff.ReadInt()
+				v6 := buff.ReadInt() // read string index
 				v5 = ctx.Table.At(v6)
 			} else {
-				v5 = buff.ReadString()
+				v5 = buff.ReadString() // read string
 			}
 			v2[v4] = v5
 		}
+		// --- [end][read][slice]([]string) ---
 	}
 	target.Tags = v2
 	var v7 int
@@ -514,25 +524,27 @@ func (target *Feed) UnmarshalBinaryWithContext(ctx *DecodingContext) (err error)
 	if buff.ReadUInt8() == uint8(0) {
 		v8 = nil
 	} else {
-		v9 := buff.ReadInt()
+		// --- [begin][read][map](map[string]string) ---
+		v9 := buff.ReadInt() // map len
 		v8 = make(map[string]string, v9)
 		for range v9 {
 			var v10 string
 			if ctx.IsStringTable() {
-				v11 := buff.ReadInt()
+				v11 := buff.ReadInt() // read string index
 				v10 = ctx.Table.At(v11)
 			} else {
-				v10 = buff.ReadString()
+				v10 = buff.ReadString() // read string
 			}
 			var v12 string
 			if ctx.IsStringTable() {
-				v13 := buff.ReadInt()
+				v13 := buff.ReadInt() // read string index
 				v12 = ctx.Table.At(v13)
 			} else {
-				v12 = buff.ReadString()
+				v12 = buff.ReadString() // read string
 			}
 			v8[v10] = v12
 		}
+		// --- [end][read][map](map[string]string) ---
 	}
 	target.Meta = v8
 
@@ -597,10 +609,10 @@ func (stream *FeedStream) Stream() iter.Seq2[bstream.BingenFieldInfo, *bstream.B
 		}
 		var v0 string
 		if ctx.IsStringTable() {
-			v1 := buff.ReadInt()
+			v1 := buff.ReadInt() // read string index
 			v0 = ctx.Table.At(v1)
 		} else {
-			v0 = buff.ReadString()
+			v0 = buff.ReadString() // read string
 		}
 		if !yield(fi, bstream.SingleV(v0)) {
 			return
@@ -614,19 +626,21 @@ func (stream *FeedStream) Stream() iter.Seq2[bstream.BingenFieldInfo, *bstream.B
 				return
 			}
 		} else {
-			v2 := buff.ReadInt()
+			// --- [begin][read][streaming-slice]([]string) ---
+			v2 := buff.ReadInt() // slice len
 			for v3 := range v2 {
 				var v4 string
 				if ctx.IsStringTable() {
-					v5 := buff.ReadInt()
+					v5 := buff.ReadInt() // read string index
 					v4 = ctx.Table.At(v5)
 				} else {
-					v4 = buff.ReadString()
+					v4 = buff.ReadString() // read string
 				}
 				if !yield(fi, bstream.PairV(v3, v4)) {
 					return
 				}
 			}
+			// --- [end][read][streaming-slice]([]string) ---
 		}
 		fi = bstream.BingenFieldInfo{
 			Type: reflect.TypeFor[int](),
@@ -646,26 +660,147 @@ func (stream *FeedStream) Stream() iter.Seq2[bstream.BingenFieldInfo, *bstream.B
 				return
 			}
 		} else {
-			v7 := buff.ReadInt()
+			// --- [begin][read][streaming-map](map[string]string) ---
+			v7 := buff.ReadInt() // map len
 			for range v7 {
 				var v8 string
 				if ctx.IsStringTable() {
-					v9 := buff.ReadInt()
+					v9 := buff.ReadInt() // read string index
 					v8 = ctx.Table.At(v9)
 				} else {
-					v8 = buff.ReadString()
+					v8 = buff.ReadString() // read string
 				}
 				var v10 string
 				if ctx.IsStringTable() {
-					v11 := buff.ReadInt()
+					v11 := buff.ReadInt() // read string index
 					v10 = ctx.Table.At(v11)
 				} else {
-					v10 = buff.ReadString()
+					v10 = buff.ReadString() // read string
 				}
 				if !yield(fi, bstream.PairV(v8, v10)) {
 					return
 				}
 			}
+			// --- [end][read][streaming-map](map[string]string) ---
 		}
 	}
+}
+
+//--------------------------------------------------------------------------
+//  FeedWriteStream
+//--------------------------------------------------------------------------
+
+// FeedSource provides the fields of a Feed to a FeedWriteStream. Slices and maps are provided one
+// element at a time, so a Feed instance never has to exist. Fields that are not set are encoded as zero values.
+type FeedSource struct {
+	Name  string
+	Tags  bstream.SliceSource[string]
+	Count int
+	Meta  bstream.MapSource[string, string]
+}
+
+// FeedWriteStream is a single use stream which encodes a Feed to an io.Writer from a FeedSource. The
+// encoding is the same as the encoding of a Feed instance with the same fields.
+type FeedWriteStream struct {
+	writer io.Writer
+}
+
+// NewFeedWriteStream creates a new FeedWriteStream, which encodes to the provided io.Writer.
+func NewFeedWriteStream(writer io.Writer) bstream.BingenWriteStream[FeedSource] {
+	return &FeedWriteStream{
+		writer: writer,
+	}
+}
+
+// Stream encodes each field of the source to the io.Writer. If an error is returned, the io.Writer may contain a partial
+// encoding.
+func (stream *FeedWriteStream) Stream(source *FeedSource) (err error) {
+	// panics are recovered and propagated as errors
+	defer func() {
+		if r := recover(); r != nil {
+			if e, ok := r.(error); ok {
+				err = e
+			} else if s, ok := r.(string); ok {
+				err = fmt.Errorf("unexpected panic: %s", s)
+			} else {
+				err = fmt.Errorf("unexpected panic: %+v", r)
+			}
+		}
+	}()
+
+	if source == nil {
+		return fmt.Errorf("cannot stream Feed from a nil source")
+	}
+
+	buff := util.NewBufferFromWriter(stream.writer)
+	ctx := NewEncodingContextFromBuffer(buff, nil)
+
+	if err := stream.encode(ctx, source); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
+}
+
+// encode writes each field of the source, in wire order.
+func (stream *FeedWriteStream) encode(ctx *EncodingContext, source *FeedSource) error {
+	buff := ctx.Buffer
+	buff.WriteUInt8(DefaultCodecVersion) // version
+
+	if ctx.IsStringTable() {
+		v0 := ctx.Table.AddOrGet(source.Name)
+		buff.WriteInt(v0) // write table index
+	} else {
+		buff.WriteString(source.Name) // write string
+	}
+	if source.Tags.All == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1))      // write non-nil byte
+		buff.WriteInt(source.Tags.Len) // source length
+	}
+	// --- [begin][write][streaming-slice]([]string) ---
+	v2 := source.Tags.ForEach(func(v1 string) error {
+		if ctx.IsStringTable() {
+			v3 := ctx.Table.AddOrGet(v1)
+			buff.WriteInt(v3) // write table index
+		} else {
+			buff.WriteString(v1) // write string
+		}
+		return buff.Err()
+	})
+	if v2 != nil {
+		return fmt.Errorf("streaming Feed.Tags: %w", v2)
+	}
+	// --- [end][write][streaming-slice]([]string) ---
+	buff.WriteInt(source.Count)
+	if source.Meta.All == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1))      // write non-nil byte
+		buff.WriteInt(source.Meta.Len) // source length
+	}
+	// --- [begin][write][streaming-map](map[string]string) ---
+	v6 := source.Meta.ForEach(func(v4 string, v5 string) error {
+		if ctx.IsStringTable() {
+			v7 := ctx.Table.AddOrGet(v4)
+			buff.WriteInt(v7) // write table index
+		} else {
+			buff.WriteString(v4) // write string
+		}
+		if ctx.IsStringTable() {
+			v8 := ctx.Table.AddOrGet(v5)
+			buff.WriteInt(v8) // write table index
+		} else {
+			buff.WriteString(v5) // write string
+		}
+		return buff.Err()
+	})
+	if v6 != nil {
+		return fmt.Errorf("streaming Feed.Meta: %w", v6)
+	}
+	// --- [end][write][streaming-map](map[string]string) ---
+
+	return nil
 }

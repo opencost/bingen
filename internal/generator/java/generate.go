@@ -78,6 +78,9 @@ func Generate(sourceDir string, tc types.TypeCollection, opts *Options) error {
 			if err := emitStreamer(pkgDir, opts, st); err != nil {
 				return err
 			}
+			if err := emitWriteStreamer(pkgDir, opts, st); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -120,11 +123,20 @@ func emitRegistry(pkgDir string, opts *Options, tc types.TypeCollection, info *i
 
 // emitRecord writes the immutable record + builder for a single struct type.
 func emitRecord(pkgDir string, opts *Options, st *types.StructType, info *interfaceInfo) error {
+	named := make([]types.GenType, 0, len(st.Fields))
+	fields := make([]RecordField, 0, len(st.Fields))
+	for _, f := range st.Fields {
+		named = append(named, f.Type)
+		fields = append(fields, RecordField{Name: JavaFieldName(f.Name), Type: JavaType(f.Type)})
+	}
+
 	params := RecordParams{
 		Package:          opts.JavaPackage,
-		Imports:          requiredImports(st),
+		Imports:          requiredImports(named),
 		ImplementsClause: implementsClause(info.Implements[st.Name()]),
-		Type:             st,
+		Doc:              fmt.Sprintf("Generated data type for the {@code %s} go struct.", st.Name()),
+		Name:             st.Name(),
+		Fields:           fields,
 	}
 	return writeFile(filepath.Join(pkgDir, st.Name()+".java"), RecordTemplate, params)
 }
@@ -204,6 +216,39 @@ func emitStreamer(pkgDir string, opts *Options, st *types.StructType) error {
 		Type:           st,
 	}
 	return writeFile(filepath.Join(pkgDir, st.Name()+"Streamer.java"), StreamerTemplate, params)
+}
+
+// emitWriteStreamer writes the write stream for a streamable struct type, and
+// the source that provides its fields.
+func emitWriteStreamer(pkgDir string, opts *Options, st *types.StructType) error {
+	fields, imports := sourceFields(st, opts.RuntimePackage)
+	source := RecordParams{
+		Package: opts.JavaPackage,
+		Imports: imports,
+		Doc:     fmt.Sprintf("Provides the fields of a {@link %s} to a {@link %[1]sWriteStream}.", st.Name()),
+		Name:    st.Name() + "Source",
+		Fields:  fields,
+	}
+	if err := writeFile(filepath.Join(pkgDir, source.Name+".java"), RecordTemplate, source); err != nil {
+		return err
+	}
+
+	body, imports, err := core.WriteStreamStruct(NewJavaWriteStreamBackend(opts.RuntimePackage), st)
+	if err != nil {
+		return fmt.Errorf("java: write streaming %s: %w", st.Name(), err)
+	}
+
+	params := CodecParams{
+		Package:        opts.JavaPackage,
+		RuntimePackage: opts.RuntimePackage,
+		Imports:        imports,
+		Version:        st.Opts.SetVersion,
+		StringTable:    st.Opts.IsGenerateStringTable,
+		PreProcess:     st.Opts.IsPreProcess,
+		Body:           body,
+		Type:           st,
+	}
+	return writeFile(filepath.Join(pkgDir, st.Name()+"WriteStream.java"), WriteStreamerTemplate, params)
 }
 
 // emitRuntime writes the shared runtime (buffers, and in later phases the codec

@@ -330,14 +330,18 @@ func (target *Circle) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this Circle instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *Circle) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this Circle instance
@@ -440,14 +444,18 @@ func (target *Drawing) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this Drawing instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *Drawing) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this Drawing instance
@@ -471,33 +479,37 @@ func (target *Drawing) MarshalBinaryWithContext(ctx *EncodingContext) (err error
 
 	if ctx.IsStringTable() {
 		v0 := ctx.Table.AddOrGet(target.Name)
-		buff.WriteInt(v0)
+		buff.WriteInt(v0) // write table index
 	} else {
-		buff.WriteString(target.Name)
+		buff.WriteString(target.Name) // write string
 	}
 	if target.Shapes == nil {
-		buff.WriteUInt8(uint8(0))
+		buff.WriteUInt8(uint8(0)) // write nil byte
 	} else {
-		buff.WriteUInt8(uint8(1))
-		buff.WriteInt(len(target.Shapes))
+		buff.WriteUInt8(uint8(1)) // write non-nil byte
+		// --- [begin][write][slice]([]Shape) ---
+		buff.WriteInt(len(target.Shapes)) // slice length
 		for v1 := range target.Shapes {
 			if target.Shapes[v1] == nil {
-				buff.WriteUInt8(uint8(0))
+				buff.WriteUInt8(uint8(0)) // write nil byte
 			} else {
-				buff.WriteUInt8(uint8(1))
+				buff.WriteUInt8(uint8(1)) // write non-nil byte
+				// --- [begin][write][interface](Shape) ---
 				v2 := reflect.ValueOf(target.Shapes[v1]).Interface()
 				v3, v4 := v2.(BinEncoder)
 				if !v4 {
 					return fmt.Errorf("type: %s does not implement %s.BinEncoder", typeToString(target.Shapes[v1]), GeneratorPackageName)
 				}
 				buff.WriteString(typeToString(target.Shapes[v1]))
-				buff.WriteInt(0)
+				buff.WriteInt(0) // [compatibility, unused]
 				v5 := v3.MarshalBinaryWithContext(ctx)
 				if v5 != nil {
 					return v5
 				}
+				// --- [end][write][interface](Shape) ---
 			}
 		}
+		// --- [end][write][slice]([]Shape) ---
 	}
 
 	return nil
@@ -556,41 +568,45 @@ func (target *Drawing) UnmarshalBinaryWithContext(ctx *DecodingContext) (err err
 
 	var v0 string
 	if ctx.IsStringTable() {
-		v1 := buff.ReadInt()
+		v1 := buff.ReadInt() // read string index
 		v0 = ctx.Table.At(v1)
 	} else {
-		v0 = buff.ReadString()
+		v0 = buff.ReadString() // read string
 	}
 	target.Name = v0
 	var v2 []Shape
 	if buff.ReadUInt8() == uint8(0) {
 		v2 = nil
 	} else {
-		v3 := buff.ReadInt()
+		// --- [begin][read][slice]([]Shape) ---
+		v3 := buff.ReadInt() // slice len
 		v2 = make([]Shape, v3)
 		for v4 := range v3 {
 			var v5 Shape
 			if buff.ReadUInt8() == uint8(0) {
 				v5 = nil
 			} else {
+				// --- [begin][read][interface](Shape) ---
 				v6 := buff.ReadString()
 				_, v7, _ := resolveType(v6)
 				if _, ok := typeMap[v7]; !ok {
-					return fmt.Errorf("Unknown Type: %s", v7)
+					return fmt.Errorf("unknown type: %s", v7)
 				}
 				v8, v9 := reflect.New(typeMap[v7]).Interface().(BinDecoder)
 				if !v9 {
-					return fmt.Errorf("Type: %s does not implement %s.BinDecoder.", v7, GeneratorPackageName)
+					return fmt.Errorf("type: %s does not implement %s.BinDecoder.", v7, GeneratorPackageName)
 				}
-				buff.ReadInt()
+				buff.ReadInt() // [compatibility, unused]
 				v10 := v8.UnmarshalBinaryWithContext(ctx)
 				if v10 != nil {
 					return v10
 				}
 				v5 = v8.(Shape)
+				// --- [end][read][interface](Shape) ---
 			}
 			v2[v4] = v5
 		}
+		// --- [end][read][slice]([]Shape) ---
 	}
 	target.Shapes = v2
 
@@ -615,14 +631,18 @@ func (target *Square) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this Square instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *Square) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this Square instance

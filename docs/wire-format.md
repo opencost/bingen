@@ -84,7 +84,7 @@ compiled `DefaultCodecVersion`:
 
 Each field is written by the core `encodeType` step, which branches on whether
 the type is **nilable**. A type is nilable iff it is a pointer, map, slice, or
-interface.
+interface (with one exception for interfaces — see [§7](#7-interfaces)).
 
 **Non-nilable** type (`bool`, numbers, `string`, non-pointer struct/alias):
 the raw value is written directly, with no prefix.
@@ -226,6 +226,19 @@ flowchart LR
 followed by `<pkgImportPath>.<TypeName>`, e.g.
 `*github.com/opencost/foo.Bar`.
 
+> **The nil-flag depends on declaration order.** The flag is only written if the
+> interface is declared before the struct that uses it: earlier in the same file,
+> or in a file whose name sorts earlier. Otherwise, the generator does not yet
+> know that the type is an interface when it reads the struct, and treats it as
+> non-nilable. `present` is then omitted, the value starts at `typename`, and
+> encoding a `nil` value fails. The same applies to the elements of a slice or map
+> of the interface.
+>
+> Every codec generated from the same source agrees on this, in any language.
+> However, moving a declaration or renaming a file can add or remove the flag,
+> which makes existing payloads unreadable. This is kept as is because changing it
+> would do the same to existing payloads.
+
 On decode the Go runtime's `resolveType` strips a leading `*`, takes the segment
 after the last `/`, and splits on `.` — keying its `typeMap` by the **bare type
 name** (`Bar`). A non-Go backend maps that same fully-qualified string to its
@@ -318,16 +331,42 @@ that skipped its flag on decode desynchronized the whole stream.)
 
 ## 11. Streaming
 
-The streaming codecs read the **same bytes** as the batch codecs — streaming is
-a different *traversal*, not a different format. Instead of materializing the
-whole struct, the reader yields one event per field (and per element of a
-top-level slice/map field, flattened one level deep), carrying the field info
-and the decoded leaf value.
+Streaming is a different *traversal*, not a different format: the streaming and
+batch codecs read and write the **same bytes**, and any reader can decode the
+output of any writer.
+
+### 11.1 Reading
+
+Instead of materializing the whole struct, the reader yields one event per field
+(and per element of a top-level slice/map field, flattened one level deep),
+carrying the field info and the decoded leaf value.
 
 Because the wire layout is identical, a streaming reader and a batch reader
 fed the same payload observe the same values in the same order; the
 cross-language streaming parity tests assert exactly this between the Go and
 Java streamers.
+
+### 11.2 Writing
+
+A streaming writer encodes each field from a source rather than from an instance
+of the struct. Elements of a top-level slice/map field are requested and encoded
+one at a time. Two parts of the format come before the data they describe, so
+the writer must be given them up front:
+
+- **Element counts** ([§4](#4-composite-types)) precede the elements. The source
+  declares the count, and the writer fails if the number of elements differs,
+  since the payload would not be decodable.
+- **The string table** ([§6](#6-string-table)) precedes the entire payload. It
+  must already contain every string that will be encoded, and the writer fails
+  on a string that it does not contain, since there is no index to write for it.
+
+The writer emits fields in declared order and always writes the current version,
+as the batch writer does. A payload is only valid once the writer finishes
+without an error.
+
+The cross-language tests assert that the Go and Java streaming writers produce
+identical bytes for the same elements in the same order, including the order of
+the string table.
 
 ---
 

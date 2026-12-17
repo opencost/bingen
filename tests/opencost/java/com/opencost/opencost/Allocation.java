@@ -26,7 +26,7 @@ public record Allocation(String name, AllocationProperties properties, Window wi
     }
 
     /** 
-     * Mutable builder the decoder uses to accumulate fields and apply defaults. 
+     * Mutable builder for {@link Allocation}. 
      */
     public static final class Builder {
         private String name;

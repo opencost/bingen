@@ -329,14 +329,18 @@ func (target *Event) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this Event instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *Event) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this Event instance
@@ -360,16 +364,18 @@ func (target *Event) MarshalBinaryWithContext(ctx *EncodingContext) (err error) 
 
 	if ctx.IsStringTable() {
 		v0 := ctx.Table.AddOrGet(target.Name)
-		buff.WriteInt(v0)
+		buff.WriteInt(v0) // write table index
 	} else {
-		buff.WriteString(target.Name)
+		buff.WriteString(target.Name) // write string
 	}
+	// --- [begin][write][reference](time.Time) ---
 	v1, v2 := target.At.MarshalBinary()
 	if v2 != nil {
 		return v2
 	}
 	buff.WriteInt(len(v1))
 	buff.WriteBytes(v1)
+	// --- [end][write][reference](time.Time) ---
 	buff.WriteInt(target.Seq)
 
 	return nil
@@ -428,21 +434,23 @@ func (target *Event) UnmarshalBinaryWithContext(ctx *DecodingContext) (err error
 
 	var v0 string
 	if ctx.IsStringTable() {
-		v1 := buff.ReadInt()
+		v1 := buff.ReadInt() // read string index
 		v0 = ctx.Table.At(v1)
 	} else {
-		v0 = buff.ReadString()
+		v0 = buff.ReadString() // read string
 	}
 	target.Name = v0
 	var v2 time.Time
+	// --- [begin][read][reference](time.Time) ---
 	v3 := new(time.Time)
-	v4 := buff.ReadInt()
+	v4 := buff.ReadInt() // byte array length
 	v5 := buff.ReadBytes(v4)
 	v6 := v3.UnmarshalBinary(v5)
 	if v6 != nil {
 		return v6
 	}
 	v2 = *v3
+	// --- [end][read][reference](time.Time) ---
 	target.At = v2
 	var v7 int
 	v7 = buff.ReadInt()

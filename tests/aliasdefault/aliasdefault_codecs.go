@@ -112,8 +112,9 @@ func BingenFileBackedStringTableMemoMaxBytes() int64 {
 
 // Generated type map for resolving interface implementations to to concrete types
 var typeMap map[string]reflect.Type = map[string]reflect.Type{
-	"Holder":       reflect.TypeFor[Holder](),
-	"LegacyHolder": reflect.TypeFor[LegacyHolder](),
+	"ForwardHolder": reflect.TypeFor[ForwardHolder](),
+	"Holder":        reflect.TypeFor[Holder](),
+	"LegacyHolder":  reflect.TypeFor[LegacyHolder](),
 }
 
 //--------------------------------------------------------------------------
@@ -187,7 +188,8 @@ type StreamFactoryFunc func(io.Reader) bstream.BingenStream
 // Generated streamable factory map for finding the specific new stream methods
 // by T type
 var streamFactoryMap map[reflect.Type]StreamFactoryFunc = map[reflect.Type]StreamFactoryFunc{
-	reflect.TypeFor[Holder](): NewHolderStream,
+	reflect.TypeFor[ForwardHolder](): NewForwardHolderStream,
+	reflect.TypeFor[Holder]():        NewHolderStream,
 }
 
 // NewStreamFor accepts an io.Reader, and returns a new BingenStream for the generic T
@@ -343,6 +345,825 @@ type BinDecoder interface {
 }
 
 //--------------------------------------------------------------------------
+//  ForwardHolder
+//--------------------------------------------------------------------------
+
+// MarshalBinary serializes the internal properties of this ForwardHolder instance
+// into a byte array
+func (target *ForwardHolder) MarshalBinary() (data []byte, err error) {
+	ctx := NewEncodingContext(nil)
+
+	e := target.MarshalBinaryWithContext(ctx)
+	if e != nil {
+		return nil, e
+	}
+
+	return ctx.ToBytes(), nil
+}
+
+// MarshalBinary serializes the internal properties of this ForwardHolder instance
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
+func (target *ForwardHolder) MarshalBinaryTo(writer io.Writer) error {
+	buff := util.NewBufferFromWriter(writer)
+
+	ctx := NewEncodingContextFromBuffer(buff, nil)
+
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
+}
+
+// MarshalBinaryWithContext serializes the internal properties of this ForwardHolder instance
+// into a byte array leveraging a predefined context.
+func (target *ForwardHolder) MarshalBinaryWithContext(ctx *EncodingContext) (err error) {
+	// panics are recovered and propagated as errors
+	defer func() {
+		if r := recover(); r != nil {
+			if e, ok := r.(error); ok {
+				err = e
+			} else if s, ok := r.(string); ok {
+				err = fmt.Errorf("unexpected panic: %s", s)
+			} else {
+				err = fmt.Errorf("unexpected panic: %+v", r)
+			}
+		}
+	}()
+
+	buff := ctx.Buffer
+	buff.WriteUInt8(CurrentCodecVersion) // version
+
+	if ctx.IsStringTable() {
+		v0 := ctx.Table.AddOrGet(target.Name)
+		buff.WriteInt(v0) // write table index
+	} else {
+		buff.WriteString(target.Name) // write string
+	}
+	// --- [begin][write][alias](Age) ---
+	buff.WriteInt(int(target.Age))
+	// --- [end][write][alias](Age) ---
+	// --- [begin][write][alias](Age) ---
+	buff.WriteInt(int(target.Score))
+	// --- [end][write][alias](Age) ---
+	// --- [begin][write][alias](Label) ---
+	if ctx.IsStringTable() {
+		v1 := ctx.Table.AddOrGet(string(target.Label))
+		buff.WriteInt(v1) // write table index
+	} else {
+		buff.WriteString(string(target.Label)) // write string
+	}
+	// --- [end][write][alias](Label) ---
+	// --- [begin][write][alias](Label) ---
+	if ctx.IsStringTable() {
+		v2 := ctx.Table.AddOrGet(string(target.Note))
+		buff.WriteInt(v2) // write table index
+	} else {
+		buff.WriteString(string(target.Note)) // write string
+	}
+	// --- [end][write][alias](Label) ---
+	// --- [begin][write][alias](Flag) ---
+	buff.WriteBool(bool(target.Flag))
+	// --- [end][write][alias](Flag) ---
+	// --- [begin][write][alias](Flag) ---
+	buff.WriteBool(bool(target.On))
+	// --- [end][write][alias](Flag) ---
+	// --- [begin][write][alias](Tags) ---
+	if []string(target.Tags) == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1)) // write non-nil byte
+		// --- [begin][write][slice]([]string) ---
+		buff.WriteInt(len([]string(target.Tags))) // slice length
+		for v3 := range []string(target.Tags) {
+			if ctx.IsStringTable() {
+				v4 := ctx.Table.AddOrGet([]string(target.Tags)[v3])
+				buff.WriteInt(v4) // write table index
+			} else {
+				buff.WriteString([]string(target.Tags)[v3]) // write string
+			}
+		}
+		// --- [end][write][slice]([]string) ---
+	}
+	// --- [end][write][alias](Tags) ---
+	// --- [begin][write][alias](Attrs) ---
+	if map[string]string(target.Attrs) == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1)) // write non-nil byte
+		// --- [begin][write][map](map[string]string) ---
+		buff.WriteInt(len(map[string]string(target.Attrs))) // map length
+		for v5, v6 := range map[string]string(target.Attrs) {
+			if ctx.IsStringTable() {
+				v7 := ctx.Table.AddOrGet(v5)
+				buff.WriteInt(v7) // write table index
+			} else {
+				buff.WriteString(v5) // write string
+			}
+			if ctx.IsStringTable() {
+				v8 := ctx.Table.AddOrGet(v6)
+				buff.WriteInt(v8) // write table index
+			} else {
+				buff.WriteString(v6) // write string
+			}
+		}
+		// --- [end][write][map](map[string]string) ---
+	}
+	// --- [end][write][alias](Attrs) ---
+	// --- [begin][write][alias](IntPtr) ---
+	if ((*int)(target.Ptr)) == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1)) // write non-nil byte
+		buff.WriteInt(*((*int)(target.Ptr)))
+	}
+	// --- [end][write][alias](IntPtr) ---
+
+	return nil
+}
+
+// UnmarshalBinary uses the data passed byte array to set all the internal properties of
+// the ForwardHolder type
+func (target *ForwardHolder) UnmarshalBinary(data []byte) error {
+	ctx := NewDecodingContextFromBytes(data)
+	defer ctx.Close()
+
+	err := target.UnmarshalBinaryWithContext(ctx)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// UnmarshalBinaryFromReader uses the io.Reader data to set all the internal properties of
+// the ForwardHolder type
+func (target *ForwardHolder) UnmarshalBinaryFromReader(reader io.Reader) error {
+	ctx := NewDecodingContextFromReader(reader)
+	defer ctx.Close()
+
+	err := target.UnmarshalBinaryWithContext(ctx)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// UnmarshalBinaryWithContext uses the context containing a string table and binary buffer to set all the internal properties of
+// the ForwardHolder type
+func (target *ForwardHolder) UnmarshalBinaryWithContext(ctx *DecodingContext) (err error) {
+	// panics are recovered and propagated as errors
+	defer func() {
+		if r := recover(); r != nil {
+			if e, ok := r.(error); ok {
+				err = e
+			} else if s, ok := r.(string); ok {
+				err = fmt.Errorf("unexpected panic: %s", s)
+			} else {
+				err = fmt.Errorf("unexpected panic: %+v", r)
+			}
+		}
+	}()
+
+	buff := ctx.Buffer
+	version := buff.ReadUInt8()
+
+	if version > CurrentCodecVersion {
+		return fmt.Errorf("Invalid Version Unmarshalling ForwardHolder. Expected %d or less, got %d", CurrentCodecVersion, version)
+	}
+
+	var v0 string
+	if ctx.IsStringTable() {
+		v1 := buff.ReadInt() // read string index
+		v0 = ctx.Table.At(v1)
+	} else {
+		v0 = buff.ReadString() // read string
+	}
+	target.Name = v0
+	if uint8(2) <= version {
+		var v2 Age
+		// --- [begin][read][alias](Age) ---
+		var v3 int
+		v3 = buff.ReadInt()
+		v2 = Age(v3)
+		// --- [end][read][alias](Age) ---
+		target.Age = v2
+	} else {
+		target.Age = Age(int(0))
+	}
+	if uint8(2) <= version {
+		var v4 Age
+		// --- [begin][read][alias](Age) ---
+		var v5 int
+		v5 = buff.ReadInt()
+		v4 = Age(v5)
+		// --- [end][read][alias](Age) ---
+		target.Score = v4
+	} else {
+		target.Score = Age(int(5))
+	}
+	if uint8(2) <= version {
+		var v6 Label
+		// --- [begin][read][alias](Label) ---
+		var v7 string
+		if ctx.IsStringTable() {
+			v8 := buff.ReadInt() // read string index
+			v7 = ctx.Table.At(v8)
+		} else {
+			v7 = buff.ReadString() // read string
+		}
+		v6 = Label(v7)
+		// --- [end][read][alias](Label) ---
+		target.Label = v6
+	} else {
+		target.Label = Label("")
+	}
+	if uint8(2) <= version {
+		var v9 Label
+		// --- [begin][read][alias](Label) ---
+		var v10 string
+		if ctx.IsStringTable() {
+			v11 := buff.ReadInt() // read string index
+			v10 = ctx.Table.At(v11)
+		} else {
+			v10 = buff.ReadString() // read string
+		}
+		v9 = Label(v10)
+		// --- [end][read][alias](Label) ---
+		target.Note = v9
+	} else {
+		target.Note = Label("foo")
+	}
+	if uint8(2) <= version {
+		var v12 Flag
+		// --- [begin][read][alias](Flag) ---
+		var v13 bool
+		v13 = buff.ReadBool()
+		v12 = Flag(v13)
+		// --- [end][read][alias](Flag) ---
+		target.Flag = v12
+	} else {
+		target.Flag = Flag(false)
+	}
+	if uint8(2) <= version {
+		var v14 Flag
+		// --- [begin][read][alias](Flag) ---
+		var v15 bool
+		v15 = buff.ReadBool()
+		v14 = Flag(v15)
+		// --- [end][read][alias](Flag) ---
+		target.On = v14
+	} else {
+		target.On = Flag(true)
+	}
+	if uint8(2) <= version {
+		var v16 Tags
+		// --- [begin][read][alias](Tags) ---
+		var v17 []string
+		if buff.ReadUInt8() == uint8(0) {
+			v17 = nil
+		} else {
+			// --- [begin][read][slice]([]string) ---
+			v18 := buff.ReadInt() // slice len
+			v17 = make([]string, v18)
+			for v19 := range v18 {
+				var v20 string
+				if ctx.IsStringTable() {
+					v21 := buff.ReadInt() // read string index
+					v20 = ctx.Table.At(v21)
+				} else {
+					v20 = buff.ReadString() // read string
+				}
+				v17[v19] = v20
+			}
+			// --- [end][read][slice]([]string) ---
+		}
+		v16 = Tags(v17)
+		// --- [end][read][alias](Tags) ---
+		target.Tags = v16
+	} else {
+		target.Tags = Tags(nil)
+	}
+	if uint8(2) <= version {
+		var v22 Attrs
+		// --- [begin][read][alias](Attrs) ---
+		var v23 map[string]string
+		if buff.ReadUInt8() == uint8(0) {
+			v23 = nil
+		} else {
+			// --- [begin][read][map](map[string]string) ---
+			v24 := buff.ReadInt() // map len
+			v23 = make(map[string]string, v24)
+			for range v24 {
+				var v25 string
+				if ctx.IsStringTable() {
+					v26 := buff.ReadInt() // read string index
+					v25 = ctx.Table.At(v26)
+				} else {
+					v25 = buff.ReadString() // read string
+				}
+				var v27 string
+				if ctx.IsStringTable() {
+					v28 := buff.ReadInt() // read string index
+					v27 = ctx.Table.At(v28)
+				} else {
+					v27 = buff.ReadString() // read string
+				}
+				v23[v25] = v27
+			}
+			// --- [end][read][map](map[string]string) ---
+		}
+		v22 = Attrs(v23)
+		// --- [end][read][alias](Attrs) ---
+		target.Attrs = v22
+	} else {
+		target.Attrs = Attrs(nil)
+	}
+	if uint8(2) <= version {
+		var v29 IntPtr
+		// --- [begin][read][alias](IntPtr) ---
+		var v30 *int
+		if buff.ReadUInt8() == uint8(0) {
+			v30 = nil
+		} else {
+			v31 := buff.ReadInt()
+			v30 = &v31
+		}
+		v29 = IntPtr(v30)
+		// --- [end][read][alias](IntPtr) ---
+		target.Ptr = v29
+	} else {
+		target.Ptr = IntPtr(nil)
+	}
+
+	return nil
+}
+
+//--------------------------------------------------------------------------
+//  ForwardHolderStream
+//--------------------------------------------------------------------------
+
+// ForwardHolderStream is a single use field stream for the contents of an ForwardHolder instance. Instead of creating an instance and populating
+// the fields on that instance, we provide a streaming iterator which yields (BingenFieldInfo, *BingenValue) tuples for each
+// streamable element. All slices and maps will be flattened one depth and each element streamed individually.
+type ForwardHolderStream struct {
+	reader io.Reader
+	ctx    *DecodingContext
+	err    error
+}
+
+// Closes closes the internal io.Reader used to read and parse the ForwardHolder fields.
+// This should be called once the stream is no longer needed.
+func (stream *ForwardHolderStream) Close() {
+	if closer, ok := stream.reader.(io.Closer); ok {
+		closer.Close()
+	}
+	stream.ctx.Close()
+}
+
+// Error returns an error if one occurred during the process of streaming the ForwardHolder
+// This can be checked after iterating through the Stream().
+func (stream *ForwardHolderStream) Error() error {
+	return stream.err
+}
+
+// NewForwardHolderStream creates a new ForwardHolderStream, which uses the io.Reader data to stream all internal fields of an ForwardHolder instance
+func NewForwardHolderStream(reader io.Reader) bstream.BingenStream {
+	ctx := NewDecodingContextFromReader(reader)
+
+	return &ForwardHolderStream{
+		ctx:    ctx,
+		reader: reader,
+	}
+}
+
+// Stream returns the iterator which will stream each field of the target type.
+func (stream *ForwardHolderStream) Stream() iter.Seq2[bstream.BingenFieldInfo, *bstream.BingenValue] {
+	return func(yield func(bstream.BingenFieldInfo, *bstream.BingenValue) bool) {
+		var fi bstream.BingenFieldInfo
+
+		ctx := stream.ctx
+		buff := ctx.Buffer
+		version := buff.ReadUInt8()
+
+		if version > CurrentCodecVersion {
+			stream.err = fmt.Errorf("Invalid Version Unmarshalling ForwardHolder. Expected %d or less, got %d", CurrentCodecVersion, version)
+			return
+		}
+
+		fi = bstream.BingenFieldInfo{
+			Type: reflect.TypeFor[string](),
+			Name: "Name",
+		}
+		var v0 string
+		if ctx.IsStringTable() {
+			v1 := buff.ReadInt() // read string index
+			v0 = ctx.Table.At(v1)
+		} else {
+			v0 = buff.ReadString() // read string
+		}
+		if !yield(fi, bstream.SingleV(v0)) {
+			return
+		}
+		fi = bstream.BingenFieldInfo{
+			Type: reflect.TypeFor[Age](),
+			Name: "Age",
+		}
+		if uint8(2) <= version {
+			var v2 Age
+			// --- [begin][read][alias](Age) ---
+			var v3 int
+			v3 = buff.ReadInt()
+			v2 = Age(v3)
+			// --- [end][read][alias](Age) ---
+			if !yield(fi, bstream.SingleV(v2)) {
+				return
+			}
+		} else {
+			var v4 Age = Age(int(0)) // default
+			if !yield(fi, bstream.SingleV(v4)) {
+				return
+			}
+		}
+		fi = bstream.BingenFieldInfo{
+			Type: reflect.TypeFor[Age](),
+			Name: "Score",
+		}
+		if uint8(2) <= version {
+			var v5 Age
+			// --- [begin][read][alias](Age) ---
+			var v6 int
+			v6 = buff.ReadInt()
+			v5 = Age(v6)
+			// --- [end][read][alias](Age) ---
+			if !yield(fi, bstream.SingleV(v5)) {
+				return
+			}
+		} else {
+			var v7 Age = Age(int(5)) // default
+			if !yield(fi, bstream.SingleV(v7)) {
+				return
+			}
+		}
+		fi = bstream.BingenFieldInfo{
+			Type: reflect.TypeFor[Label](),
+			Name: "Label",
+		}
+		if uint8(2) <= version {
+			var v8 Label
+			// --- [begin][read][alias](Label) ---
+			var v9 string
+			if ctx.IsStringTable() {
+				v10 := buff.ReadInt() // read string index
+				v9 = ctx.Table.At(v10)
+			} else {
+				v9 = buff.ReadString() // read string
+			}
+			v8 = Label(v9)
+			// --- [end][read][alias](Label) ---
+			if !yield(fi, bstream.SingleV(v8)) {
+				return
+			}
+		} else {
+			var v11 Label = Label("") // default
+			if !yield(fi, bstream.SingleV(v11)) {
+				return
+			}
+		}
+		fi = bstream.BingenFieldInfo{
+			Type: reflect.TypeFor[Label](),
+			Name: "Note",
+		}
+		if uint8(2) <= version {
+			var v12 Label
+			// --- [begin][read][alias](Label) ---
+			var v13 string
+			if ctx.IsStringTable() {
+				v14 := buff.ReadInt() // read string index
+				v13 = ctx.Table.At(v14)
+			} else {
+				v13 = buff.ReadString() // read string
+			}
+			v12 = Label(v13)
+			// --- [end][read][alias](Label) ---
+			if !yield(fi, bstream.SingleV(v12)) {
+				return
+			}
+		} else {
+			var v15 Label = Label("foo") // default
+			if !yield(fi, bstream.SingleV(v15)) {
+				return
+			}
+		}
+		fi = bstream.BingenFieldInfo{
+			Type: reflect.TypeFor[Flag](),
+			Name: "Flag",
+		}
+		if uint8(2) <= version {
+			var v16 Flag
+			// --- [begin][read][alias](Flag) ---
+			var v17 bool
+			v17 = buff.ReadBool()
+			v16 = Flag(v17)
+			// --- [end][read][alias](Flag) ---
+			if !yield(fi, bstream.SingleV(v16)) {
+				return
+			}
+		} else {
+			var v18 Flag = Flag(false) // default
+			if !yield(fi, bstream.SingleV(v18)) {
+				return
+			}
+		}
+		fi = bstream.BingenFieldInfo{
+			Type: reflect.TypeFor[Flag](),
+			Name: "On",
+		}
+		if uint8(2) <= version {
+			var v19 Flag
+			// --- [begin][read][alias](Flag) ---
+			var v20 bool
+			v20 = buff.ReadBool()
+			v19 = Flag(v20)
+			// --- [end][read][alias](Flag) ---
+			if !yield(fi, bstream.SingleV(v19)) {
+				return
+			}
+		} else {
+			var v21 Flag = Flag(true) // default
+			if !yield(fi, bstream.SingleV(v21)) {
+				return
+			}
+		}
+		fi = bstream.BingenFieldInfo{
+			Type: reflect.TypeFor[Tags](),
+			Name: "Tags",
+		}
+		if uint8(2) <= version {
+			var v22 Tags
+			// --- [begin][read][alias](Tags) ---
+			var v23 []string
+			if buff.ReadUInt8() == uint8(0) {
+				v23 = nil
+			} else {
+				// --- [begin][read][slice]([]string) ---
+				v24 := buff.ReadInt() // slice len
+				v23 = make([]string, v24)
+				for v25 := range v24 {
+					var v26 string
+					if ctx.IsStringTable() {
+						v27 := buff.ReadInt() // read string index
+						v26 = ctx.Table.At(v27)
+					} else {
+						v26 = buff.ReadString() // read string
+					}
+					v23[v25] = v26
+				}
+				// --- [end][read][slice]([]string) ---
+			}
+			v22 = Tags(v23)
+			// --- [end][read][alias](Tags) ---
+			if !yield(fi, bstream.SingleV(v22)) {
+				return
+			}
+		} else {
+			if !yield(fi, nil) {
+				return
+			}
+		}
+		fi = bstream.BingenFieldInfo{
+			Type: reflect.TypeFor[Attrs](),
+			Name: "Attrs",
+		}
+		if uint8(2) <= version {
+			var v28 Attrs
+			// --- [begin][read][alias](Attrs) ---
+			var v29 map[string]string
+			if buff.ReadUInt8() == uint8(0) {
+				v29 = nil
+			} else {
+				// --- [begin][read][map](map[string]string) ---
+				v30 := buff.ReadInt() // map len
+				v29 = make(map[string]string, v30)
+				for range v30 {
+					var v31 string
+					if ctx.IsStringTable() {
+						v32 := buff.ReadInt() // read string index
+						v31 = ctx.Table.At(v32)
+					} else {
+						v31 = buff.ReadString() // read string
+					}
+					var v33 string
+					if ctx.IsStringTable() {
+						v34 := buff.ReadInt() // read string index
+						v33 = ctx.Table.At(v34)
+					} else {
+						v33 = buff.ReadString() // read string
+					}
+					v29[v31] = v33
+				}
+				// --- [end][read][map](map[string]string) ---
+			}
+			v28 = Attrs(v29)
+			// --- [end][read][alias](Attrs) ---
+			if !yield(fi, bstream.SingleV(v28)) {
+				return
+			}
+		} else {
+			if !yield(fi, nil) {
+				return
+			}
+		}
+		fi = bstream.BingenFieldInfo{
+			Type: reflect.TypeFor[IntPtr](),
+			Name: "Ptr",
+		}
+		if uint8(2) <= version {
+			var v35 IntPtr
+			// --- [begin][read][alias](IntPtr) ---
+			var v36 *int
+			if buff.ReadUInt8() == uint8(0) {
+				v36 = nil
+			} else {
+				v37 := buff.ReadInt()
+				v36 = &v37
+			}
+			v35 = IntPtr(v36)
+			// --- [end][read][alias](IntPtr) ---
+			if !yield(fi, bstream.SingleV(v35)) {
+				return
+			}
+		} else {
+			if !yield(fi, nil) {
+				return
+			}
+		}
+	}
+}
+
+//--------------------------------------------------------------------------
+//  ForwardHolderWriteStream
+//--------------------------------------------------------------------------
+
+// ForwardHolderSource provides the fields of a ForwardHolder to a ForwardHolderWriteStream. Slices and maps are provided one
+// element at a time, so a ForwardHolder instance never has to exist. Fields that are not set are encoded as zero values.
+type ForwardHolderSource struct {
+	Name  string
+	Age   Age
+	Score Age
+	Label Label
+	Note  Label
+	Flag  Flag
+	On    Flag
+	Tags  bstream.SliceSource[string]
+	Attrs bstream.MapSource[string, string]
+	Ptr   IntPtr
+}
+
+// ForwardHolderWriteStream is a single use stream which encodes a ForwardHolder to an io.Writer from a ForwardHolderSource. The
+// encoding is the same as the encoding of a ForwardHolder instance with the same fields.
+type ForwardHolderWriteStream struct {
+	writer io.Writer
+}
+
+// NewForwardHolderWriteStream creates a new ForwardHolderWriteStream, which encodes to the provided io.Writer.
+func NewForwardHolderWriteStream(writer io.Writer) bstream.BingenWriteStream[ForwardHolderSource] {
+	return &ForwardHolderWriteStream{
+		writer: writer,
+	}
+}
+
+// Stream encodes each field of the source to the io.Writer. If an error is returned, the io.Writer may contain a partial
+// encoding.
+func (stream *ForwardHolderWriteStream) Stream(source *ForwardHolderSource) (err error) {
+	// panics are recovered and propagated as errors
+	defer func() {
+		if r := recover(); r != nil {
+			if e, ok := r.(error); ok {
+				err = e
+			} else if s, ok := r.(string); ok {
+				err = fmt.Errorf("unexpected panic: %s", s)
+			} else {
+				err = fmt.Errorf("unexpected panic: %+v", r)
+			}
+		}
+	}()
+
+	if source == nil {
+		return fmt.Errorf("cannot stream ForwardHolder from a nil source")
+	}
+
+	buff := util.NewBufferFromWriter(stream.writer)
+	ctx := NewEncodingContextFromBuffer(buff, nil)
+
+	if err := stream.encode(ctx, source); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
+}
+
+// encode writes each field of the source, in wire order.
+func (stream *ForwardHolderWriteStream) encode(ctx *EncodingContext, source *ForwardHolderSource) error {
+	buff := ctx.Buffer
+	buff.WriteUInt8(CurrentCodecVersion) // version
+
+	if ctx.IsStringTable() {
+		v0 := ctx.Table.AddOrGet(source.Name)
+		buff.WriteInt(v0) // write table index
+	} else {
+		buff.WriteString(source.Name) // write string
+	}
+	// --- [begin][write][alias](Age) ---
+	buff.WriteInt(int(source.Age))
+	// --- [end][write][alias](Age) ---
+	// --- [begin][write][alias](Age) ---
+	buff.WriteInt(int(source.Score))
+	// --- [end][write][alias](Age) ---
+	// --- [begin][write][alias](Label) ---
+	if ctx.IsStringTable() {
+		v1 := ctx.Table.AddOrGet(string(source.Label))
+		buff.WriteInt(v1) // write table index
+	} else {
+		buff.WriteString(string(source.Label)) // write string
+	}
+	// --- [end][write][alias](Label) ---
+	// --- [begin][write][alias](Label) ---
+	if ctx.IsStringTable() {
+		v2 := ctx.Table.AddOrGet(string(source.Note))
+		buff.WriteInt(v2) // write table index
+	} else {
+		buff.WriteString(string(source.Note)) // write string
+	}
+	// --- [end][write][alias](Label) ---
+	// --- [begin][write][alias](Flag) ---
+	buff.WriteBool(bool(source.Flag))
+	// --- [end][write][alias](Flag) ---
+	// --- [begin][write][alias](Flag) ---
+	buff.WriteBool(bool(source.On))
+	// --- [end][write][alias](Flag) ---
+	if source.Tags.All == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1))      // write non-nil byte
+		buff.WriteInt(source.Tags.Len) // source length
+	}
+	// --- [begin][write][streaming-slice]([]string) ---
+	v4 := source.Tags.ForEach(func(v3 string) error {
+		if ctx.IsStringTable() {
+			v5 := ctx.Table.AddOrGet(v3)
+			buff.WriteInt(v5) // write table index
+		} else {
+			buff.WriteString(v3) // write string
+		}
+		return buff.Err()
+	})
+	if v4 != nil {
+		return fmt.Errorf("streaming ForwardHolder.Tags: %w", v4)
+	}
+	// --- [end][write][streaming-slice]([]string) ---
+	if source.Attrs.All == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1))       // write non-nil byte
+		buff.WriteInt(source.Attrs.Len) // source length
+	}
+	// --- [begin][write][streaming-map](map[string]string) ---
+	v8 := source.Attrs.ForEach(func(v6 string, v7 string) error {
+		if ctx.IsStringTable() {
+			v9 := ctx.Table.AddOrGet(v6)
+			buff.WriteInt(v9) // write table index
+		} else {
+			buff.WriteString(v6) // write string
+		}
+		if ctx.IsStringTable() {
+			v10 := ctx.Table.AddOrGet(v7)
+			buff.WriteInt(v10) // write table index
+		} else {
+			buff.WriteString(v7) // write string
+		}
+		return buff.Err()
+	})
+	if v8 != nil {
+		return fmt.Errorf("streaming ForwardHolder.Attrs: %w", v8)
+	}
+	// --- [end][write][streaming-map](map[string]string) ---
+	// --- [begin][write][alias](IntPtr) ---
+	if ((*int)(source.Ptr)) == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1)) // write non-nil byte
+		buff.WriteInt(*((*int)(source.Ptr)))
+	}
+	// --- [end][write][alias](IntPtr) ---
+
+	return nil
+}
+
+//--------------------------------------------------------------------------
 //  Holder
 //--------------------------------------------------------------------------
 
@@ -360,14 +1181,18 @@ func (target *Holder) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this Holder instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *Holder) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this Holder instance
@@ -988,6 +1813,166 @@ func (stream *HolderStream) Stream() iter.Seq2[bstream.BingenFieldInfo, *bstream
 }
 
 //--------------------------------------------------------------------------
+//  HolderWriteStream
+//--------------------------------------------------------------------------
+
+// HolderSource provides the fields of a Holder to a HolderWriteStream. Slices and maps are provided one
+// element at a time, so a Holder instance never has to exist. Fields that are not set are encoded as zero values.
+type HolderSource struct {
+	Name  string
+	Age   Age
+	Score Age
+	Label Label
+	Note  Label
+	Flag  Flag
+	On    Flag
+	Tags  bstream.SliceSource[string]
+	Attrs bstream.MapSource[string, string]
+	Ptr   IntPtr
+}
+
+// HolderWriteStream is a single use stream which encodes a Holder to an io.Writer from a HolderSource. The
+// encoding is the same as the encoding of a Holder instance with the same fields.
+type HolderWriteStream struct {
+	writer io.Writer
+}
+
+// NewHolderWriteStream creates a new HolderWriteStream, which encodes to the provided io.Writer.
+func NewHolderWriteStream(writer io.Writer) bstream.BingenWriteStream[HolderSource] {
+	return &HolderWriteStream{
+		writer: writer,
+	}
+}
+
+// Stream encodes each field of the source to the io.Writer. If an error is returned, the io.Writer may contain a partial
+// encoding.
+func (stream *HolderWriteStream) Stream(source *HolderSource) (err error) {
+	// panics are recovered and propagated as errors
+	defer func() {
+		if r := recover(); r != nil {
+			if e, ok := r.(error); ok {
+				err = e
+			} else if s, ok := r.(string); ok {
+				err = fmt.Errorf("unexpected panic: %s", s)
+			} else {
+				err = fmt.Errorf("unexpected panic: %+v", r)
+			}
+		}
+	}()
+
+	if source == nil {
+		return fmt.Errorf("cannot stream Holder from a nil source")
+	}
+
+	buff := util.NewBufferFromWriter(stream.writer)
+	ctx := NewEncodingContextFromBuffer(buff, nil)
+
+	if err := stream.encode(ctx, source); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
+}
+
+// encode writes each field of the source, in wire order.
+func (stream *HolderWriteStream) encode(ctx *EncodingContext, source *HolderSource) error {
+	buff := ctx.Buffer
+	buff.WriteUInt8(CurrentCodecVersion) // version
+
+	if ctx.IsStringTable() {
+		v0 := ctx.Table.AddOrGet(source.Name)
+		buff.WriteInt(v0) // write table index
+	} else {
+		buff.WriteString(source.Name) // write string
+	}
+	// --- [begin][write][alias](Age) ---
+	buff.WriteInt(int(source.Age))
+	// --- [end][write][alias](Age) ---
+	// --- [begin][write][alias](Age) ---
+	buff.WriteInt(int(source.Score))
+	// --- [end][write][alias](Age) ---
+	// --- [begin][write][alias](Label) ---
+	if ctx.IsStringTable() {
+		v1 := ctx.Table.AddOrGet(string(source.Label))
+		buff.WriteInt(v1) // write table index
+	} else {
+		buff.WriteString(string(source.Label)) // write string
+	}
+	// --- [end][write][alias](Label) ---
+	// --- [begin][write][alias](Label) ---
+	if ctx.IsStringTable() {
+		v2 := ctx.Table.AddOrGet(string(source.Note))
+		buff.WriteInt(v2) // write table index
+	} else {
+		buff.WriteString(string(source.Note)) // write string
+	}
+	// --- [end][write][alias](Label) ---
+	// --- [begin][write][alias](Flag) ---
+	buff.WriteBool(bool(source.Flag))
+	// --- [end][write][alias](Flag) ---
+	// --- [begin][write][alias](Flag) ---
+	buff.WriteBool(bool(source.On))
+	// --- [end][write][alias](Flag) ---
+	if source.Tags.All == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1))      // write non-nil byte
+		buff.WriteInt(source.Tags.Len) // source length
+	}
+	// --- [begin][write][streaming-slice]([]string) ---
+	v4 := source.Tags.ForEach(func(v3 string) error {
+		if ctx.IsStringTable() {
+			v5 := ctx.Table.AddOrGet(v3)
+			buff.WriteInt(v5) // write table index
+		} else {
+			buff.WriteString(v3) // write string
+		}
+		return buff.Err()
+	})
+	if v4 != nil {
+		return fmt.Errorf("streaming Holder.Tags: %w", v4)
+	}
+	// --- [end][write][streaming-slice]([]string) ---
+	if source.Attrs.All == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1))       // write non-nil byte
+		buff.WriteInt(source.Attrs.Len) // source length
+	}
+	// --- [begin][write][streaming-map](map[string]string) ---
+	v8 := source.Attrs.ForEach(func(v6 string, v7 string) error {
+		if ctx.IsStringTable() {
+			v9 := ctx.Table.AddOrGet(v6)
+			buff.WriteInt(v9) // write table index
+		} else {
+			buff.WriteString(v6) // write string
+		}
+		if ctx.IsStringTable() {
+			v10 := ctx.Table.AddOrGet(v7)
+			buff.WriteInt(v10) // write table index
+		} else {
+			buff.WriteString(v7) // write string
+		}
+		return buff.Err()
+	})
+	if v8 != nil {
+		return fmt.Errorf("streaming Holder.Attrs: %w", v8)
+	}
+	// --- [end][write][streaming-map](map[string]string) ---
+	// --- [begin][write][alias](IntPtr) ---
+	if ((*int)(source.Ptr)) == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1)) // write non-nil byte
+		buff.WriteInt(*((*int)(source.Ptr)))
+	}
+	// --- [end][write][alias](IntPtr) ---
+
+	return nil
+}
+
+//--------------------------------------------------------------------------
 //  LegacyHolder
 //--------------------------------------------------------------------------
 
@@ -1005,14 +1990,18 @@ func (target *LegacyHolder) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this LegacyHolder instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *LegacyHolder) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this LegacyHolder instance

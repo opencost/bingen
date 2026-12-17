@@ -96,6 +96,7 @@ func (g *GoBackend) CommitField(e *core.Emit, field, valueExpr string) {
 }
 
 func (g *GoBackend) Default(t types.GenType, opts *types.FieldOpts) string {
+	t = types.Resolve(t)
 	if t.IsNilable() {
 		return "nil"
 	}
@@ -107,8 +108,12 @@ func (g *GoBackend) Default(t types.GenType, opts *types.FieldOpts) string {
 
 	code := t.Code()
 
-	// alias default: the underlying type's default, converted back to the alias
+	// alias default: the underlying type's default, converted back to the alias,
+	// unless the annotation already includes the conversion
 	if code == types.TypeAlias {
+		if strings.HasPrefix(def, t.TypeName()+"(") {
+			return def
+		}
 		at := t.(*types.AliasType)
 		return fmt.Sprintf("%s(%s)", t.TypeName(), g.Default(at.Alias, opts))
 	}
@@ -138,6 +143,10 @@ func (g *GoBackend) Default(t types.GenType, opts *types.FieldOpts) string {
 	// all other type defaults
 	if def != "" {
 		return def
+	}
+	// the kind of an external type is unknown, so a composite literal may not be valid
+	if code == types.TypeReference {
+		return fmt.Sprintf("*new(%s)", t.Name())
 	}
 	return t.Name() + "{}"
 }
