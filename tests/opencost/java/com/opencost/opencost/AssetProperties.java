@@ -24,7 +24,7 @@ public record AssetProperties(String category, String provider, String account, 
     }
 
     /** 
-     * Mutable builder the decoder uses to accumulate fields and apply defaults. 
+     * Mutable builder for {@link AssetProperties}. 
      */
     public static final class Builder {
         private String category;

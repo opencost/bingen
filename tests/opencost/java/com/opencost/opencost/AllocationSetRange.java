@@ -25,7 +25,7 @@ public record AllocationSetRange(List<AllocationSet> allocations, String fromSto
     }
 
     /** 
-     * Mutable builder the decoder uses to accumulate fields and apply defaults. 
+     * Mutable builder for {@link AllocationSetRange}. 
      */
     public static final class Builder {
         private List<AllocationSet> allocations;

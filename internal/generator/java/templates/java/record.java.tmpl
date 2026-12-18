@@ -14,34 +14,34 @@ import {{ . }};
 {{- end }}
 
 /**
- * Generated data type for the {@code {{ .Type.Name }}} go struct.
+ * {{ .Doc }}
  */
-public record {{ .Type.Name }}({{ range $i, $f := .Type.Fields }}{{ if $i }}, {{ end }}{{ JavaType $f.Type }} {{ JavaFieldName $f.Name }}{{ end }}){{ .ImplementsClause }} {
+public record {{ .Name }}({{ range $i, $f := .Fields }}{{ if $i }}, {{ end }}{{ $f.Type }} {{ $f.Name }}{{ end }}){{ .ImplementsClause }} {
 
     /** 
-     * Creates a new builder for {@link {{ .Type.Name }}}. 
+     * Creates a new builder for {@link {{ .Name }}}. 
      */
     public static Builder builder() {
         return new Builder();
     }
 
     /** 
-     * Mutable builder the decoder uses to accumulate fields and apply defaults. 
+     * Mutable builder for {@link {{ .Name }}}. 
      */
     public static final class Builder {
-{{- range .Type.Fields }}
-        private {{ JavaType .Type }} {{ JavaFieldName .Name }};
+{{- range .Fields }}
+        private {{ .Type }} {{ .Name }};
 {{- end }}
 
-{{- range .Type.Fields }}
-        public Builder {{ JavaFieldName .Name }}({{ JavaType .Type }} {{ JavaFieldName .Name }}) {
-            this.{{ JavaFieldName .Name }} = {{ JavaFieldName .Name }};
+{{- range .Fields }}
+        public Builder {{ .Name }}({{ .Type }} {{ .Name }}) {
+            this.{{ .Name }} = {{ .Name }};
             return this;
         }
 {{- end }}
 
-        public {{ .Type.Name }} build() {
-            return new {{ .Type.Name }}({{ range $i, $f := .Type.Fields }}{{ if $i }}, {{ end }}{{ JavaFieldName $f.Name }}{{ end }});
+        public {{ .Name }} build() {
+            return new {{ .Name }}({{ range $i, $f := .Fields }}{{ if $i }}, {{ end }}{{ $f.Name }}{{ end }});
         }
     }
 }

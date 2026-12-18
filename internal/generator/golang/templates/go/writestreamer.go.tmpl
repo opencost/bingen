@@ -1,0 +1,99 @@
+{{/*
+	Write streamer skeleton. The field-encoding body ({{ .Body }}) is produced by
+	the core Go backend (internal/generator/golang/writestream.go via
+	internal/generator/core WriteStreamStruct).
+*/}}
+//--------------------------------------------------------------------------
+//  {{ .Type.Name }}WriteStream
+//--------------------------------------------------------------------------
+
+// {{ .Type.Name }}Source provides the fields of a {{ .Type.Name }} to a {{ .Type.Name }}WriteStream. Slices and maps are provided one
+// element at a time, so a {{ .Type.Name }} instance never has to exist. Fields that are not set are encoded as zero values.
+{{- if .Context.IsPreProcess }}
+// There is no instance to pass to preProcess{{ .Type.Name }}, so it is not called: the fields must be provided as they
+// should be encoded.
+{{- end }}
+type {{ .Type.Name }}Source struct {
+{{- range .Fields }}
+	{{ .Name }} {{ .Type }}
+{{- end }}
+}
+
+// {{ .Type.Name }}WriteStream is a single use stream which encodes a {{ .Type.Name }} to an io.Writer from a {{ .Type.Name }}Source. The
+// encoding is the same as the encoding of a {{ .Type.Name }} instance with the same fields.
+type {{ .Type.Name }}WriteStream struct {
+	writer io.Writer
+{{- if .Context.IsStringTable }}
+	table  *stringtable.PrepassStringTableWriter
+{{- end }}
+}
+
+// New{{ .Type.Name }}WriteStream creates a new {{ .Type.Name }}WriteStream, which encodes to the provided io.Writer.
+{{- if .Context.IsStringTable }}
+// The table must have already collected every string to be encoded, including map keys and empty strings. Encoding each
+// element with an EncodingContext for the table and io.Discard collects exactly the strings that element uses. The stream
+// writes the table, so it cannot be used again.
+func New{{ .Type.Name }}WriteStream(table *stringtable.PrepassStringTableWriter, writer io.Writer) bstream.BingenWriteStream[{{ .Type.Name }}Source] {
+	return &{{ .Type.Name }}WriteStream{
+		writer: writer,
+		table:  table,
+	}
+}
+{{- else }}
+func New{{ .Type.Name }}WriteStream(writer io.Writer) bstream.BingenWriteStream[{{ .Type.Name }}Source] {
+	return &{{ .Type.Name }}WriteStream{
+		writer: writer,
+	}
+}
+{{- end }}
+
+// Stream encodes each field of the source to the io.Writer. If an error is returned, the io.Writer may contain a partial
+// encoding.
+func (stream *{{ .Type.Name }}WriteStream) Stream(source *{{ .Type.Name }}Source) (err error) {
+	// panics are recovered and propagated as errors
+	defer func() {
+	    if r := recover(); r != nil {
+	        if e, ok := r.(error); ok {
+	            err = e
+	        } else if s, ok := r.(string); ok {
+	            err = fmt.Errorf("unexpected panic: %s", s)
+	        } else {
+	            err = fmt.Errorf("unexpected panic: %+v", r)
+	        }
+	    }
+	}()
+
+	if source == nil {
+		return fmt.Errorf("cannot stream {{ .Type.Name }} from a nil source")
+	}
+
+{{- if .Context.IsStringTable }}
+	if stream.table == nil {
+		return fmt.Errorf("cannot stream {{ .Type.Name }} without a string table")
+	}
+
+	buff := util.NewBufferFromWriter(stream.writer)
+	ctx := NewEncodingContextFromBuffer(buff, stream.table.WriteSortedTo(buff))
+{{- else }}
+
+	buff := util.NewBufferFromWriter(stream.writer)
+	ctx := NewEncodingContextFromBuffer(buff, nil)
+{{- end }}
+
+	if err := stream.encode(ctx, source); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
+}
+
+// encode writes each field of the source, in wire order.
+func (stream *{{ .Type.Name }}WriteStream) encode(ctx *EncodingContext, source *{{ .Type.Name }}Source) error {
+	buff := ctx.Buffer
+	buff.WriteUInt8({{ .Context.VersionSetConst }}) // version
+
+	{{ .Body }}
+
+	return nil
+}

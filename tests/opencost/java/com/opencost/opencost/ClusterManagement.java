@@ -25,7 +25,7 @@ public record ClusterManagement(Map<String, String> labels, AssetProperties prop
     }
 
     /** 
-     * Mutable builder the decoder uses to accumulate fields and apply defaults. 
+     * Mutable builder for {@link ClusterManagement}. 
      */
     public static final class Builder {
         private Map<String, String> labels;

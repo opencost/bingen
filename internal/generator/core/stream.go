@@ -109,16 +109,14 @@ func streamRaw(e *Emit, b StreamBackend, t types.GenType) {
 			b.YieldIndexed(e, key, value)
 		})
 
-	case types.TypeAlias:
-		// An alias of a collection streams its underlying collection element by
-		// element; any other alias is fully read and yielded as a single value.
-		// Collections re-enter streamType (not streamRaw) so the underlying nil
-		// flag is consumed, mirroring encodeType/decodeInto.
-		inner := t.(*types.AliasType).Alias
-		innerCode := inner.Code()
-
-		if innerCode == types.TypeSlice || innerCode == types.TypeMap {
-			streamType(e, b, inner)
+	case types.TypeAlias, types.TypeReference:
+		// An alias of a collection, or a reference to one declared later, streams
+		// its underlying collection element by element; any other alias or
+		// reference is fully read and yielded as a single value. Collections
+		// re-enter streamType (not streamRaw) so the underlying nil flag is
+		// consumed, mirroring encodeType/decodeInto.
+		if collection, ok := streamedCollection(t); ok {
+			streamType(e, b, collection)
 			return
 		}
 		streamSingle(e, b, t)
@@ -126,6 +124,29 @@ func streamRaw(e *Emit, b StreamBackend, t types.GenType) {
 	default:
 		streamSingle(e, b, t)
 	}
+}
+
+// streamedCollection returns the slice or map type that t, or the chain of aliases from t, is
+// streamed as one element at a time. It is shared by the read and write streams, so that both
+// treat the same types as collections. t's own nil flag is the caller's, but a pointer to an alias
+// along the chain has a nil flag of its own, which streaming the collection would skip, so it ends
+// the chain.
+func streamedCollection(t types.GenType) (types.GenType, bool) {
+	t = types.Resolve(t)
+	for {
+		at, ok := t.(*types.AliasType)
+		if !ok {
+			break
+		}
+
+		t = types.Resolve(at.Alias)
+		if _, ok := t.(*types.AliasType); ok && t.IsPtr() {
+			return nil, false
+		}
+	}
+
+	code := t.Code()
+	return t, code == types.TypeSlice || code == types.TypeMap
 }
 
 // streamSingle reads a whole value into a new variable and yields it to the consumer.

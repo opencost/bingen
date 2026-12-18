@@ -26,7 +26,7 @@ public record LoadBalancer(AssetProperties properties, Map<String, String> label
     }
 
     /** 
-     * Mutable builder the decoder uses to accumulate fields and apply defaults. 
+     * Mutable builder for {@link LoadBalancer}. 
      */
     public static final class Builder {
         private AssetProperties properties;

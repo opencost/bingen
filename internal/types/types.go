@@ -345,10 +345,24 @@ func (at *AliasType) CreatePtr() GenType {
 	}
 }
 
-// Underlying follows a chain of aliases to the first non-alias type. It does not
-// carry over t's own pointer-ness, so callers check t.IsNilable() separately.
+// Resolve returns the type that t refers to, if t is a reference to a generated type. A type is
+// only known by reference when the struct that uses it is declared first, so code that depends on
+// the kind of a type must resolve it. Any other type, including a reference to an external type,
+// is returned as is.
+func Resolve(t GenType) GenType {
+	if rt, ok := t.(*ReferenceType); ok {
+		if resolved := rt.Resolve(); resolved != nil {
+			return resolved
+		}
+	}
+	return t
+}
+
+// Underlying follows a chain of aliases, resolving references, to the first non-alias type. It
+// does not carry over t's own pointer-ness, so callers check t.IsNilable() separately.
 func Underlying(t GenType) GenType {
 	for {
+		t = Resolve(t)
 		at, ok := t.(*AliasType)
 		if !ok {
 			return t

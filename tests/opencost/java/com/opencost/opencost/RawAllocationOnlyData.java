@@ -24,7 +24,7 @@ public record RawAllocationOnlyData(double cPUCoreUsageMax, double rAMBytesUsage
     }
 
     /** 
-     * Mutable builder the decoder uses to accumulate fields and apply defaults. 
+     * Mutable builder for {@link RawAllocationOnlyData}. 
      */
     public static final class Builder {
         private double cPUCoreUsageMax;

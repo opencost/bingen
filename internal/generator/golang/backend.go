@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"strconv"
 	"strings"
 
 	"github.com/opencost/bingen/internal/generator/core"
@@ -96,6 +97,7 @@ func (g *GoBackend) CommitField(e *core.Emit, field, valueExpr string) {
 }
 
 func (g *GoBackend) Default(t types.GenType, opts *types.FieldOpts) string {
+	t = types.Resolve(t)
 	if t.IsNilable() {
 		return "nil"
 	}
@@ -107,9 +109,13 @@ func (g *GoBackend) Default(t types.GenType, opts *types.FieldOpts) string {
 
 	code := t.Code()
 
-	// alias default: the underlying type's default, converted back to the alias
+	// alias default: the underlying type's default, converted back to the alias,
+	// unless the annotation is already that conversion
 	if code == types.TypeAlias {
 		at := t.(*types.AliasType)
+		if isConversion(at, def) {
+			return def
+		}
 		return fmt.Sprintf("%s(%s)", t.TypeName(), g.Default(at.Alias, opts))
 	}
 
@@ -138,6 +144,10 @@ func (g *GoBackend) Default(t types.GenType, opts *types.FieldOpts) string {
 	// all other type defaults
 	if def != "" {
 		return def
+	}
+	// the kind of an external type is unknown, so a composite literal may not be valid
+	if code == types.TypeReference {
+		return fmt.Sprintf("*new(%s)", t.Name())
 	}
 	return t.Name() + "{}"
 }
@@ -615,4 +625,24 @@ func addressOf(x string) string {
 		}
 	}
 	return "&" + x
+}
+
+// isConversion reports whether def is already a conversion to the alias at, as bingen v0.2.0
+// required of alias defaults. The default of a string is otherwise literal text, so for a string
+// only a conversion of a quoted string literal is one.
+func isConversion(at *types.AliasType, def string) bool {
+	arg, ok := strings.CutPrefix(def, at.TypeName()+"(")
+	if !ok {
+		return false
+	}
+	if types.Underlying(at).Code() != types.TypeString {
+		return true
+	}
+
+	arg, ok = strings.CutSuffix(arg, ")")
+	if !ok {
+		return false
+	}
+	_, err := strconv.Unquote(arg)
+	return err == nil
 }

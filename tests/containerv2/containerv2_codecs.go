@@ -356,14 +356,18 @@ func (target *Container) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this Container instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *Container) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this Container instance
@@ -644,4 +648,103 @@ func (stream *ContainerStream) Stream() iter.Seq2[bstream.BingenFieldInfo, *bstr
 			}
 		}
 	}
+}
+
+//--------------------------------------------------------------------------
+//  ContainerWriteStream
+//--------------------------------------------------------------------------
+
+// ContainerSource provides the fields of a Container to a ContainerWriteStream. Slices and maps are provided one
+// element at a time, so a Container instance never has to exist. Fields that are not set are encoded as zero values.
+type ContainerSource struct {
+	Name     string
+	Children bstream.SliceSource[string]
+	OldValue float64
+	Value    *float64
+}
+
+// ContainerWriteStream is a single use stream which encodes a Container to an io.Writer from a ContainerSource. The
+// encoding is the same as the encoding of a Container instance with the same fields.
+type ContainerWriteStream struct {
+	writer io.Writer
+}
+
+// NewContainerWriteStream creates a new ContainerWriteStream, which encodes to the provided io.Writer.
+func NewContainerWriteStream(writer io.Writer) bstream.BingenWriteStream[ContainerSource] {
+	return &ContainerWriteStream{
+		writer: writer,
+	}
+}
+
+// Stream encodes each field of the source to the io.Writer. If an error is returned, the io.Writer may contain a partial
+// encoding.
+func (stream *ContainerWriteStream) Stream(source *ContainerSource) (err error) {
+	// panics are recovered and propagated as errors
+	defer func() {
+		if r := recover(); r != nil {
+			if e, ok := r.(error); ok {
+				err = e
+			} else if s, ok := r.(string); ok {
+				err = fmt.Errorf("unexpected panic: %s", s)
+			} else {
+				err = fmt.Errorf("unexpected panic: %+v", r)
+			}
+		}
+	}()
+
+	if source == nil {
+		return fmt.Errorf("cannot stream Container from a nil source")
+	}
+
+	buff := util.NewBufferFromWriter(stream.writer)
+	ctx := NewEncodingContextFromBuffer(buff, nil)
+
+	if err := stream.encode(ctx, source); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
+}
+
+// encode writes each field of the source, in wire order.
+func (stream *ContainerWriteStream) encode(ctx *EncodingContext, source *ContainerSource) error {
+	buff := ctx.Buffer
+	buff.WriteUInt8(ContainerExampleCodecVersion) // version
+
+	if ctx.IsStringTable() {
+		v0 := ctx.Table.AddOrGet(source.Name)
+		buff.WriteInt(v0) // write table index
+	} else {
+		buff.WriteString(source.Name) // write string
+	}
+	if source.Children.All == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1))          // write non-nil byte
+		buff.WriteInt(source.Children.Len) // source length
+	}
+	// --- [begin][write][streaming-slice]([]string) ---
+	v2 := source.Children.ForEach(func(v1 string) error {
+		if ctx.IsStringTable() {
+			v3 := ctx.Table.AddOrGet(v1)
+			buff.WriteInt(v3) // write table index
+		} else {
+			buff.WriteString(v1) // write string
+		}
+		return buff.Err()
+	})
+	if v2 != nil {
+		return fmt.Errorf("streaming Container.Children: %w", v2)
+	}
+	// --- [end][write][streaming-slice]([]string) ---
+	buff.WriteFloat64(source.OldValue)
+	if source.Value == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1)) // write non-nil byte
+		buff.WriteFloat64(*source.Value)
+	}
+
+	return nil
 }

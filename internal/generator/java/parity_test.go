@@ -3,6 +3,7 @@ package java
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -274,7 +275,8 @@ func TestStreaming_GoJavaParity(t *testing.T) {
 // TestStreaming_GoJavaParity_AliasDefaults streams a version 1 payload through
 // the version 2 Holder streamer in Go and Java. Every alias-typed field takes
 // its default; an alias of a slice, map, or pointer must yield a nil value
-// (<nil>), not a present value holding null, exactly as Go does.
+// (<nil>), not a present value holding null, exactly as Go does. ForwardHolder
+// is declared before its aliases, which must not change the defaults.
 func TestStreaming_GoJavaParity_AliasDefaults(t *testing.T) {
 	checkJava(t)
 
@@ -283,12 +285,19 @@ func TestStreaming_GoJavaParity_AliasDefaults(t *testing.T) {
 		t.Fatalf("MarshalBinary: %v", err)
 	}
 
-	goSeq := assertStreamParity(t, "aliasdefault", "com.opencost.aliasdefault.HolderStreamer",
-		data, aliasdefault.NewHolderStream(bytes.NewReader(data)))
+	for name, newStream := range map[string]func(io.Reader) bstream.BingenStream{
+		"Holder":        aliasdefault.NewHolderStream,
+		"ForwardHolder": aliasdefault.NewForwardHolderStream,
+	} {
+		t.Run(name, func(t *testing.T) {
+			goSeq := assertStreamParity(t, "aliasdefault", "com.opencost.aliasdefault."+name+"Streamer",
+				data, newStream(bytes.NewReader(data)))
 
-	for _, field := range []string{"Tags", "Attrs", "Ptr"} {
-		if !strings.Contains(goSeq, field+"\t\t<nil>") {
-			t.Fatalf("%s: want a nil value in:\n%s", field, goSeq)
-		}
+			for _, field := range []string{"Tags", "Attrs", "Ptr"} {
+				if !strings.Contains(goSeq, field+"\t\t<nil>") {
+					t.Fatalf("%s: want a nil value in:\n%s", field, goSeq)
+				}
+			}
+		})
 	}
 }

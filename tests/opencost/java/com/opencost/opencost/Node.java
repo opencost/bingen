@@ -26,7 +26,7 @@ public record Node(AssetProperties properties, Map<String, String> labels, Offse
     }
 
     /** 
-     * Mutable builder the decoder uses to accumulate fields and apply defaults. 
+     * Mutable builder for {@link Node}. 
      */
     public static final class Builder {
         private AssetProperties properties;

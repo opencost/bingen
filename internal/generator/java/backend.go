@@ -43,6 +43,14 @@ func (j *JavaBackend) Comment(e *core.Emit, text string) {
 	}
 }
 
+// typeName renders t in a declaration, importing what it names.
+func (j *JavaBackend) typeName(e *core.Emit, t types.GenType, boxed bool) string {
+	for _, imp := range requiredImports([]types.GenType{t}) {
+		e.Import(imp)
+	}
+	return javaType(t, boxed)
+}
+
 // useExternal records the imports needed to reference an external type's runtime
 // codec class and returns that class name.
 func (j *JavaBackend) useExternal(e *core.Emit, ext externalType) string {
@@ -93,7 +101,7 @@ func (j *JavaBackend) WriteSlice(e *core.Emit, t *types.SliceType, target string
 	elem := e.NextVar()
 
 	e.Linef("buff.writeInt(%s.size()); // slice length", target)
-	e.Linef("for (%s %s : %s) {", javaType(t.InnerType, true), elem, target)
+	e.Linef("for (%s %s : %s) {", j.typeName(e, t.InnerType, true), elem, target)
 	e.Indented(func() {
 		body(elem)
 	})
@@ -108,8 +116,8 @@ func (j *JavaBackend) WriteMap(e *core.Emit, t *types.MapType, target string, bo
 	e.Linef("buff.writeInt(%s.size()); // map length", target)
 	e.Linef(
 		"for (Map.Entry<%s, %s> %s : %s.entrySet()) {",
-		javaType(t.KeyType, true),
-		javaType(t.ValueType, true),
+		j.typeName(e, t.KeyType, true),
+		j.typeName(e, t.ValueType, true),
 		entry,
 		target)
 	e.Indented(func() {
@@ -148,7 +156,7 @@ func (j *JavaBackend) EncodeAlias(e *core.Emit, at *types.AliasType, target stri
 //--------------------------------------------------------------------------
 
 func (j *JavaBackend) DeclareVar(e *core.Emit, t types.GenType, v string) {
-	e.Linef("%s %s;", javaType(t, false), v)
+	e.Linef("%s %s;", j.typeName(e, t, false), v)
 }
 
 func (j *JavaBackend) VersionGate(e *core.Emit, fieldVersion uint8, whenCompatible, setDefault func()) {
@@ -305,7 +313,7 @@ func (j *JavaBackend) StreamDefault(e *core.Emit, t types.GenType, opts *types.F
 	}
 
 	v := e.NextVar()
-	e.Linef("%s %s = %s;", javaType(t, false), v, javaDefault(t, opts))
+	e.Linef("%s %s = %s;", j.typeName(e, t, false), v, javaDefault(t, opts))
 	j.Yield(e, v)
 }
 
@@ -314,6 +322,7 @@ func (j *JavaBackend) StreamDefault(e *core.Emit, t types.GenType, opts *types.F
 // their zero value (or the raw annotation default when present); go-style cast
 // defaults are not translated.
 func javaDefault(t types.GenType, opts *types.FieldOpts) string {
+	t = types.Resolve(t)
 	if t.IsNilable() {
 		return "null"
 	}
