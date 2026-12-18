@@ -133,6 +133,15 @@ func TestGenerateAliasDefaultBinCodecs(t *testing.T) {
 	}
 }
 
+func TestGenerateNestedBinCodecs(t *testing.T) {
+	td := getTestDir()
+
+	err := runGenerator(filepath.Join(td, "nested"), "nested")
+	if err != nil {
+		t.Errorf("\n%s", err)
+	}
+}
+
 func TestGenerateAliasStructBinCodecs(t *testing.T) {
 	td := getTestDir()
 

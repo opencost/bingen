@@ -16,6 +16,7 @@ import (
 	stringtable "github.com/opencost/bingen/pkg/table"
 	"github.com/opencost/bingen/tests/aliasdefault"
 	"github.com/opencost/bingen/tests/aliasstruct"
+	"github.com/opencost/bingen/tests/nested"
 	"github.com/opencost/bingen/tests/opencost"
 	"github.com/opencost/bingen/tests/streamfeed"
 )
@@ -139,6 +140,34 @@ func TestWriteStream_BytesMatchGo(t *testing.T) {
 					ByKey: map[string]aliasstruct.InnerAlias{"k": {Name: "v"}},
 					Outer: aliasstruct.OuterAlias{Name: "outer"},
 				}),
+			})
+	})
+
+	// element types that are collections need imports that nothing else in the
+	// generated code needs
+	t.Run("nested collections", func(t *testing.T) {
+		assertRestreams(t, "nested", 1, "Grid", `
+                GridWriteStream.stream(out, GridSource.builder()
+                    .cube(slice(in.cube())).index(map(in.index())).rows(slice(in.rows()))
+                    .build());`,
+			map[string][]byte{
+				"set": mustMarshal(t, &nested.Grid{
+					Cube:  [][][]int{{{1, 2}, nil}, nil},
+					Index: map[string][]map[string]int{"k": {{"a": 1}, nil}},
+					Rows:  []map[string][]string{{"r": {"x", "y"}}, nil},
+				}),
+				"nil": mustMarshal(t, &nested.Grid{}),
+			})
+	})
+
+	t.Run("aliases of aliases", func(t *testing.T) {
+		assertRestreams(t, "nested", 1, "Chained", `
+                ChainedWriteStream.stream(out, ChainedSource.builder()
+                    .tags(slice(in.tags())).attrs(map(in.attrs()))
+                    .build());`,
+			map[string][]byte{
+				"set": mustMarshal(t, &nested.Chained{Tags: nested.MoreTags{"a", "b"}, Attrs: nested.MoreAttrs{"k": 1}}),
+				"nil": mustMarshal(t, &nested.Chained{}),
 			})
 	})
 

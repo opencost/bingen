@@ -14,6 +14,7 @@ import (
 	"github.com/opencost/bingen/tests/aliasnil"
 	"github.com/opencost/bingen/tests/aliasstruct"
 	"github.com/opencost/bingen/tests/containerv2"
+	"github.com/opencost/bingen/tests/nested"
 	"github.com/opencost/bingen/tests/opencost"
 )
 
@@ -298,6 +299,56 @@ func TestStream_NilableAlias(t *testing.T) {
 // codec: it exercises alias types, maps, pointers, slices, and external define
 // types. Encode -> decode must reproduce the original value. This guards the
 // generator (template or core backend) against wire regressions.
+// TestStream_AliasChain asserts that a collection behind more than one alias is
+// streamed one element at a time, as one behind a single alias is.
+func TestStream_AliasChain(t *testing.T) {
+	tests := map[string]struct {
+		in        *nested.Chained
+		wantTags  []any // nil for a nil collection
+		wantAttrs map[any]any
+	}{
+		"set": {in: &nested.Chained{Tags: nested.MoreTags{"a", "b"}, Attrs: nested.MoreAttrs{"k": 1}},
+			wantTags: []any{"a", "b"}, wantAttrs: map[any]any{"k": 1}},
+		"nil": {in: &nested.Chained{}},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			data, err := tt.in.MarshalBinary()
+			if err != nil {
+				t.Fatalf("MarshalBinary: %v", err)
+			}
+
+			stream := nested.NewChainedStream(bytes.NewReader(data))
+			defer stream.Close()
+
+			var tags []any
+			var attrs map[any]any
+			for fi, v := range stream.Stream() {
+				if v == nil {
+					continue
+				}
+				switch fi.Name {
+				case "Tags":
+					tags = append(tags, v.Value)
+				case "Attrs":
+					if attrs == nil {
+						attrs = map[any]any{}
+					}
+					attrs[v.Index] = v.Value
+				}
+			}
+			if err := stream.Error(); err != nil {
+				t.Fatalf("stream error: %v", err)
+			}
+
+			if !reflect.DeepEqual(tags, tt.wantTags) || !reflect.DeepEqual(attrs, tt.wantAttrs) {
+				t.Errorf("streamed Tags = %v, Attrs = %v; want %v, %v", tags, attrs, tt.wantTags, tt.wantAttrs)
+			}
+		})
+	}
+}
+
 func TestRoundTrip_Aliases(t *testing.T) {
 	orig := aliases.NewGeneratedParent()
 

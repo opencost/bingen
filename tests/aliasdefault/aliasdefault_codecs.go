@@ -902,31 +902,26 @@ func (stream *ForwardHolderStream) Stream() iter.Seq2[bstream.BingenFieldInfo, *
 			Name: "Tags",
 		}
 		if uint8(2) <= version {
-			var v22 Tags
-			// --- [begin][read][alias](Tags) ---
-			var v23 []string
 			if buff.ReadUInt8() == uint8(0) {
-				v23 = nil
-			} else {
-				// --- [begin][read][slice]([]string) ---
-				v24 := buff.ReadInt() // slice len
-				v23 = make([]string, v24)
-				for v25 := range v24 {
-					var v26 string
-					if ctx.IsStringTable() {
-						v27 := buff.ReadInt() // read string index
-						v26 = ctx.Table.At(v27)
-					} else {
-						v26 = buff.ReadString() // read string
-					}
-					v23[v25] = v26
+				if !yield(fi, nil) {
+					return
 				}
-				// --- [end][read][slice]([]string) ---
-			}
-			v22 = Tags(v23)
-			// --- [end][read][alias](Tags) ---
-			if !yield(fi, bstream.SingleV(v22)) {
-				return
+			} else {
+				// --- [begin][read][streaming-slice]([]string) ---
+				v22 := buff.ReadInt() // slice len
+				for v23 := range v22 {
+					var v24 string
+					if ctx.IsStringTable() {
+						v25 := buff.ReadInt() // read string index
+						v24 = ctx.Table.At(v25)
+					} else {
+						v24 = buff.ReadString() // read string
+					}
+					if !yield(fi, bstream.PairV(v23, v24)) {
+						return
+					}
+				}
+				// --- [end][read][streaming-slice]([]string) ---
 			}
 		} else {
 			if !yield(fi, nil) {
@@ -938,38 +933,33 @@ func (stream *ForwardHolderStream) Stream() iter.Seq2[bstream.BingenFieldInfo, *
 			Name: "Attrs",
 		}
 		if uint8(2) <= version {
-			var v28 Attrs
-			// --- [begin][read][alias](Attrs) ---
-			var v29 map[string]string
 			if buff.ReadUInt8() == uint8(0) {
-				v29 = nil
-			} else {
-				// --- [begin][read][map](map[string]string) ---
-				v30 := buff.ReadInt() // map len
-				v29 = make(map[string]string, v30)
-				for range v30 {
-					var v31 string
-					if ctx.IsStringTable() {
-						v32 := buff.ReadInt() // read string index
-						v31 = ctx.Table.At(v32)
-					} else {
-						v31 = buff.ReadString() // read string
-					}
-					var v33 string
-					if ctx.IsStringTable() {
-						v34 := buff.ReadInt() // read string index
-						v33 = ctx.Table.At(v34)
-					} else {
-						v33 = buff.ReadString() // read string
-					}
-					v29[v31] = v33
+				if !yield(fi, nil) {
+					return
 				}
-				// --- [end][read][map](map[string]string) ---
-			}
-			v28 = Attrs(v29)
-			// --- [end][read][alias](Attrs) ---
-			if !yield(fi, bstream.SingleV(v28)) {
-				return
+			} else {
+				// --- [begin][read][streaming-map](map[string]string) ---
+				v26 := buff.ReadInt() // map len
+				for range v26 {
+					var v27 string
+					if ctx.IsStringTable() {
+						v28 := buff.ReadInt() // read string index
+						v27 = ctx.Table.At(v28)
+					} else {
+						v27 = buff.ReadString() // read string
+					}
+					var v29 string
+					if ctx.IsStringTable() {
+						v30 := buff.ReadInt() // read string index
+						v29 = ctx.Table.At(v30)
+					} else {
+						v29 = buff.ReadString() // read string
+					}
+					if !yield(fi, bstream.PairV(v27, v29)) {
+						return
+					}
+				}
+				// --- [end][read][streaming-map](map[string]string) ---
 			}
 		} else {
 			if !yield(fi, nil) {
@@ -981,18 +971,18 @@ func (stream *ForwardHolderStream) Stream() iter.Seq2[bstream.BingenFieldInfo, *
 			Name: "Ptr",
 		}
 		if uint8(2) <= version {
-			var v35 IntPtr
+			var v31 IntPtr
 			// --- [begin][read][alias](IntPtr) ---
-			var v36 *int
+			var v32 *int
 			if buff.ReadUInt8() == uint8(0) {
-				v36 = nil
+				v32 = nil
 			} else {
-				v37 := buff.ReadInt()
-				v36 = &v37
+				v33 := buff.ReadInt()
+				v32 = &v33
 			}
-			v35 = IntPtr(v36)
+			v31 = IntPtr(v32)
 			// --- [end][read][alias](IntPtr) ---
-			if !yield(fi, bstream.SingleV(v35)) {
+			if !yield(fi, bstream.SingleV(v31)) {
 				return
 			}
 		} else {

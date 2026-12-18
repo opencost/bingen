@@ -36,9 +36,14 @@ func TestDefault(t *testing.T) {
 		"numeric alias with default": {t: alias("Age", types.BasicTypes[types.TypeInt]), def: "5", want: "Age(int(5))"},
 		"string alias with cast":     {t: label, def: `Label("foo")`, want: `Label("foo")`},
 		"numeric alias with cast":    {t: alias("Age", types.BasicTypes[types.TypeInt]), def: "Age(5)", want: "Age(5)"},
-		"slice alias":                {t: alias("Tags", &types.SliceType{BasicType: named("[]string", types.TypeSlice), InnerType: str}), want: "Tags(nil)"},
-		"alias of a later alias":     {t: alias("Title", reference(label)), want: `Title(Label(""))`},
-		"struct":                     {t: &types.StructType{BasicType: named("Inner", types.TypeStruct)}, want: "Inner{}"},
+		// a string default is literal text, so only a quoted argument makes it a conversion
+		"string alias with unquoted cast": {t: label, def: "Label(foo)", want: `Label("Label(foo)")`},
+		"string alias with partial cast":  {t: label, def: `Label("a") + Label("b")`, want: `Label("Label(\"a\") + Label(\"b\")")`},
+		"string alias of alias with cast": {t: alias("Title", label), def: `Title("foo")`, want: `Title("foo")`},
+		"string alias of alias, unquoted": {t: alias("Title", reference(label)), def: "Title(foo)", want: `Title(Label("Title(foo)"))`},
+		"slice alias":                     {t: alias("Tags", &types.SliceType{BasicType: named("[]string", types.TypeSlice), InnerType: str}), want: "Tags(nil)"},
+		"alias of a later alias":          {t: alias("Title", reference(label)), want: `Title(Label(""))`},
+		"struct":                          {t: &types.StructType{BasicType: named("Inner", types.TypeStruct)}, want: "Inner{}"},
 		"interface": {t: &types.InterfaceType{BasicType: types.NewBasicType("", "Shape", types.TypeInterface, false, true)},
 			want: "nil"},
 	}
