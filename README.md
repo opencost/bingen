@@ -446,10 +446,10 @@ This does _NOT_ prevent us from loading the `container.bin` file that was genera
 Dependabot checks Go modules and GitHub Actions weekly. Related updates are
 grouped by update type. Verified patch and minor updates may be approved
 automatically and added to the merge queue after branch protection requirements
-are met. Major and unclassified updates require human review. The separate Go
-version update workflow is not covered by this automation.
+are met. Major and unclassified updates require human review. Go version
+updates have a separate policy and switch.
 
-Before enabling automation, a maintainer must:
+Before enabling Dependabot automation, a maintainer must:
 
 1. Allow the `pull_request_target` event in the applicable Actions policy,
    enable auto-merge, and allow GitHub Actions to create and approve pull requests.
@@ -467,3 +467,45 @@ Before enabling automation, a maintainer must:
 Set `DEPENDABOT_AUTO_MERGE_ENABLED` to `false` to stop new automated runs.
 This does not remove existing approvals or cancel pending auto-merges or queue
 entries; review those separately when disabling the automation.
+
+## Go version updates
+
+[Update Go Version](.github/workflows/update-go-version.yaml) runs weekly
+and can be started manually on `main`. It opens or refreshes a PR from
+`chore/update-go-version`. The `go` directive sets the minimum Go version
+for consumers of the module.
+
+Only a stable patch increase in the same Go series (for example, 1.27.3 to
+1.27.5) can merge automatically. The entire change must be that single
+`go.mod` line. New Go series, dependency changes, and linter updates need
+human review. The updater leaves unsigned or manually edited PRs alone.
+
+1. Configure the existing `oc-dependabot-merge-app` on bingen with the
+   permissions above. The scheduled workflow needs the client ID variable
+   and the private key as an **Actions secret**. Leave
+   `GO_VERSION_AUTO_MERGE_ENABLED` unset or `false` for the first run.
+   Confirm GitHub signs the App's commit and PR checks start automatically.
+   Without App credentials the disabled pilot can still open a PR using
+   `GITHUB_TOKEN`, which may require approval to run CI.
+2. Require the merge queue, at least one approval and all six CI checks on
+   `main`. Select **GitHub Actions** as the source for every required check,
+   including any additional checks. Allow Actions to approve PRs. Set the Actions
+   variable `GO_VERSION_AUTO_MERGE_ENABLED` to `true` and run the workflow
+   again or wait for the next scheduled run. The Dependabot switch is independent.
+3. The updater waits up to 15 minutes for the required checks. Before
+   approving, it verifies the App identity, signature, exact change, branch
+   rules and checks again. The App queues that same commit. On the first
+   eligible patch, confirm that the queue runs CI again and the PR merges.
+
+We recommend dismissing stale approvals on `main`. If this setting is off,
+the Go updater warns and continues. An approval could still count after a
+later push changes the PR. The updater leaves a PR alone if it has any
+undismissed approval, even when more approvals are required.
+
+If the PR leaves the queue without merging or is still queued after ten
+minutes, check its timeline and any existing approval before retrying.
+Setting the Go switch to `false` stops future automated approvals. Cancel
+an active run or pending queue entry separately if needed.
+
+To check the workflow locally, run
+`actionlint .github/workflows/update-go-version.yaml` with ShellCheck installed.
