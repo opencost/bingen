@@ -488,7 +488,8 @@ human review. The updater leaves unsigned or manually edited PRs alone.
    Without App credentials the disabled pilot can still open a PR using
    `GITHUB_TOKEN`, which may require approval to run CI.
 2. Require the merge queue, at least one approval and all six CI checks on
-   `main`. Allow Actions to approve PRs. Set the Actions
+   `main`. Select **GitHub Actions** as the source for every required check,
+   including any additional checks. Allow Actions to approve PRs. Set the Actions
    variable `GO_VERSION_AUTO_MERGE_ENABLED` to `true` and run the workflow
    again or wait for the next scheduled run. The Dependabot switch is independent.
 3. The updater waits up to 15 minutes for the required checks. Before
@@ -498,7 +499,8 @@ human review. The updater leaves unsigned or manually edited PRs alone.
 
 We recommend dismissing stale approvals on `main`. If this setting is off,
 the Go updater warns and continues. An approval could still count after a
-later push changes the PR. The updater leaves already approved PRs untouched.
+later push changes the PR. The updater leaves a PR alone if it has any
+undismissed approval, even when more approvals are required.
 
 If the PR leaves the queue without merging or is still queued after ten
 minutes, check its timeline and any existing approval before retrying.

@@ -35,6 +35,7 @@ env:
         pullRequests(first: 2, states: OPEN, headRefName: $branch) {
           nodes {
             id number baseRefName headRefOid isCrossRepository isDraft reviewDecision
+            approvals: reviews(first: 1, states: [APPROVED]) { totalCount }
             commits { totalCount } author { ... on Bot { databaseId } }
             isInMergeQueue autoMergeRequest { enabledAt }
           }
@@ -159,12 +160,13 @@ jobs:
           old=$(jq -r '.ref.target.oid // empty' <<< "$state")
           pr=$(jq -r '.pullRequests.nodes[0].number // empty' <<< "$state")
           if [[ -n "$pr" ]]; then
-            # An approved PR must not carry its approval over to different changes.
+            # REVIEW_REQUIRED can still mean that one of several reviewers approved.
             if ! jq -e --argjson bot "$bot" '
               .ref.target as $h | .pullRequests.nodes[0] |
               .baseRefName == "main" and .isCrossRepository == false and .isDraft == false and
               .isInMergeQueue == false and .autoMergeRequest == null and .commits.totalCount == 1 and
               .reviewDecision != "APPROVED" and .reviewDecision != "CHANGES_REQUESTED" and
+              .approvals.totalCount == 0 and
               .headRefOid == $h.oid and .author.databaseId == $bot and $h.author.user.databaseId == $bot and
               $h.parents.totalCount == 1 and $h.signature.isValid and $h.signature.wasSignedByGitHub and
               $h.signature.state == "VALID"' <<< "$state" >/dev/null; then
@@ -264,7 +266,7 @@ jobs:
             select(all(.[]; .integration_id == 15368)) | map(.context) | unique |
             select((["backend", "Verify generated codecs are committed", "Analyze (go)",
               "format-check", "lint", "Scan for vulnerabilities"] - .) == [])' <<< "$rules") || {
-            echo "::error::Check the merge queue, approval requirement and required Actions checks on main"
+            echo "::error::Check the merge queue, required approvals and CI checks on main. Every required check must use GitHub Actions as its source."
             exit 1
           }
           if [[ "$WAIT" == false ]] && ! jq -e 'any(.[]; .type == "pull_request" and
@@ -300,8 +302,9 @@ jobs:
               $prs[0] | select(.number == (env.PR_NUMBER | tonumber) and .headRefOid == env.HEAD_SHA and
                 .author.databaseId == (env.APP_BOT_ID | tonumber) and .commits.totalCount == 1 and
                 .baseRefName == "main" and .isCrossRepository == false and .isDraft == false and
-                .isInMergeQueue == false and .autoMergeRequest == null and .reviewDecision == "REVIEW_REQUIRED") | .id') || {
-            echo "::error::PR #$PR_NUMBER no longer matches the trusted Go patch. Check the base, signature and diff."
+                .isInMergeQueue == false and .autoMergeRequest == null and
+                .reviewDecision == "REVIEW_REQUIRED" and .approvals.totalCount == 0) | .id') || {
+            echo "::error::PR #$PR_NUMBER is no longer eligible. Check existing approvals, base, signature and diff."
             exit 1
           }
           echo "id=$pr_id" >> "$GITHUB_OUTPUT"
