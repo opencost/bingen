@@ -5,132 +5,126 @@ on:
     - cron: "0 14 * * 1"
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
+
+concurrency:
+  group: update-go-version
+  cancel-in-progress: false
 
 jobs:
   check-and-update-go:
     name: Check and update Go version
+    if: github.repository == 'opencost/bingen' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
-      contents: write        # commit the go.mod/go.sum version bump
-      pull-requests: write    # open the automated update PR
+      contents: write
+      pull-requests: write
+    env:
+      HAS_APP_KEY: ${{ secrets.DEPENDABOT_MERGE_APP_PRIVATE_KEY != '' }}
+    outputs:
+      pr: ${{ steps.publish.outputs.pr }}
+      head: ${{ steps.publish.outputs.head }}
+      version: ${{ steps.version.outputs.version }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Test the updater
+        run: python3 -B -m unittest discover -b -s .github/scripts
+
+      - name: Find the latest stable Go release
+        id: version
+        shell: bash
+        run: |
+          curl --fail --silent --show-error --retry 3 'https://go.dev/dl/?mode=json' |
+            python3 .github/scripts/go_update.py version
 
       - name: Setup Go
+        if: steps.version.outputs.version
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
-          go-version: stable
+          go-version: ${{ steps.version.outputs.version }}
+          cache: false
 
-      - name: Get current Go version from go.mod
-        id: current-version
-        run: |
-          CURRENT_VERSION=$(awk '/^go / { print $2 }' go.mod)
-          echo "current_version=$CURRENT_VERSION" >> "$GITHUB_OUTPUT"
-          echo "Current Go version: $CURRENT_VERSION"
-
-      - name: Get latest stable Go version
-        id: latest-version
-        run: |
-          LATEST_VERSION=$(curl -sL https://go.dev/dl/?mode=json | jq -r '[.[] | select(.stable == true)][0].version')
-          echo "latest_version=$LATEST_VERSION" >> "$GITHUB_OUTPUT"
-          echo "Latest Go version: $LATEST_VERSION"
-
-      - name: Compare versions
-        id: version-check
-        run: |
-          CURRENT_VERSION="${{ steps.current-version.outputs.current_version }}"
-          LATEST_VERSION="${{ steps.latest-version.outputs.latest_version }}"
-
-          CURRENT_NUM="$(echo "$CURRENT_VERSION" | sed 's/^go//')"
-          LATEST_NUM="$(echo "$LATEST_VERSION" | sed 's/^go//')"
-
-          echo "Current version number: $CURRENT_NUM"
-          echo "Latest version number: $LATEST_NUM"
-
-          if [ "$CURRENT_NUM" != "$LATEST_NUM" ]; then
-            echo "New Go version available: $LATEST_VERSION"
-            echo "update_needed=true" >> "$GITHUB_OUTPUT"
-            echo "new_version=$LATEST_VERSION" >> "$GITHUB_OUTPUT"
-          else
-            echo "Go version is up to date"
-            echo "update_needed=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Update go.mod with new Go version
-        if: steps.version-check.outputs.update_needed == 'true'
-        run: |
-          NEW_VERSION="$(echo "${{ steps.version-check.outputs.new_version }}" | sed 's/^go//')"
-          sed -i.bak "s/^go .*/go $NEW_VERSION/" go.mod
-          rm -f go.mod.bak
-          echo "Updated go.mod to use Go version: $NEW_VERSION"
-
-      - name: Run go mod tidy
-        if: steps.version-check.outputs.update_needed == 'true'
-        run: go mod tidy
-
-      # golangci-lint refuses to lint code targeting a newer Go than the one
-      # its binary was built with, so bump it alongside go.mod.
-      - name: Update golangci-lint version
-        id: golangci-lint-version
-        if: steps.version-check.outputs.update_needed == 'true'
+      # Keep refreshing the linter alongside Go so a newer compatible build
+      # can unblock a pending minor upgrade. Such PRs require human review.
+      - name: Update the module and linter
+        if: steps.version.outputs.version
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          CURRENT_LINT="$(tr -d '[:space:]' < .golangci-lint-version)"
-          LATEST_LINT="$(gh release view --repo golangci/golangci-lint --json tagName --jq .tagName)"
-          if ! echo "$LATEST_LINT" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "Unexpected golangci-lint release tag: '$LATEST_LINT'" >&2
-            exit 1
-          fi
-          echo "$LATEST_LINT" > .golangci-lint-version
-          echo "current_version=$CURRENT_LINT" >> "$GITHUB_OUTPUT"
-          echo "new_version=$LATEST_LINT" >> "$GITHUB_OUTPUT"
-          echo "golangci-lint: $CURRENT_LINT -> $LATEST_LINT"
+          go mod edit -go="$VERSION"
+          GOTOOLCHAIN=local go mod tidy
+          lint=$(gh release view --repo golangci/golangci-lint --json tagName --jq .tagName)
+          [[ "$lint" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          echo "$lint" > .golangci-lint-version
 
-      - name: Check for changes
-        id: changes
-        if: steps.version-check.outputs.update_needed == 'true'
-        run: |
-          if [ -z "$(git status --porcelain)" ]; then
-            echo "No changes detected, skipping PR creation"
-            echo "skip_pr=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Changes detected, will create PR"
-            echo "skip_pr=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      # No skip when an update PR is already open: create-pull-request
-      # force-updates the fixed branch and the open PR's title and body, so a
-      # later run refreshes the pending PR with a newer Go patch or a
-      # golangci-lint release that supports it. Manual commits pushed to
-      # chore/update-go-version are overwritten on the next run.
-      - name: Create pull request
-        if: steps.version-check.outputs.update_needed == 'true' && steps.changes.outputs.skip_pr == 'false'
-        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
+      - name: Create App token for the update
+        id: app
+        # A missing credential must fail the opt-in pilot. With the switch off,
+        # allow ordinary PR creation even if the App isn't configured yet.
+        if: >-
+          steps.version.outputs.version &&
+          (vars.GO_VERSION_AUTO_MERGE_ENABLED == 'true' ||
+           (vars.DEPENDABOT_MERGE_APP_CLIENT_ID && env.HAS_APP_KEY == 'true'))
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          commit-message: "chore: update Go version to ${{ steps.version-check.outputs.new_version }}"
-          title: "chore: update Go version to ${{ steps.version-check.outputs.new_version }}"
-          body: |
-            Automated PR to update Go version from `${{ steps.current-version.outputs.current_version }}` to `${{ steps.version-check.outputs.new_version }}`.
+          client-id: ${{ vars.DEPENDABOT_MERGE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DEPENDABOT_MERGE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
 
-            golangci-lint: `${{ steps.golangci-lint-version.outputs.current_version }}` -> `${{ steps.golangci-lint-version.outputs.new_version }}`. If lint fails because golangci-lint was built with an older Go, no compatible release exists yet; the next scheduled run will pick one up once it ships.
+      - name: Open or refresh the Go update
+        id: publish
+        if: steps.version.outputs.version
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          AUTO_MERGE: ${{ vars.GO_VERSION_AUTO_MERGE_ENABLED }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: python3 .github/scripts/go_update.py publish
 
-            This PR was automatically generated after detecting a newer stable Go version.
-          labels: |
-            automated
-            dependencies
-            go-version-update
-          branch: chore/update-go-version
-          delete-branch: true
-          add-paths: |
-            go.mod
-            go.sum
-            .golangci-lint-version
+  merge-go-patch:
+    name: Verify and queue the Go patch
+    needs: check-and-update-go
+    if: vars.GO_VERSION_AUTO_MERGE_ENABLED == 'true' && needs.check-and-update-go.outputs.head
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: write
+    env:
+      AUTO_MERGE: ${{ vars.GO_VERSION_AUTO_MERGE_ENABLED }}
+      PR_NUMBER: ${{ needs.check-and-update-go.outputs.pr }}
+      HEAD_SHA: ${{ needs.check-and-update-go.outputs.head }}
+      VERSION: ${{ needs.check-and-update-go.outputs.version }}
+    steps:
+      # Only run code from the scheduled main revision, never the PR branch.
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
-      - name: Skip message - no update needed
-        if: steps.version-check.outputs.update_needed == 'false'
-        run: echo "No Go version update needed. Current version is up to date."
+      - name: Wait for required checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/go_update.py check
+
+      - name: Create merge queue token
+        id: queue
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.DEPENDABOT_MERGE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DEPENDABOT_MERGE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Recheck the patch, approve and monitor the queue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUEUE_TOKEN: ${{ steps.queue.outputs.token }}
+        run: python3 .github/scripts/go_update.py queue
