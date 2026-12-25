@@ -26,7 +26,7 @@ public record AllocationSet(Map<String, Allocation> allocations, Map<String, Boo
     }
 
     /** 
-     * Mutable builder the decoder uses to accumulate fields and apply defaults. 
+     * Mutable builder for {@link AllocationSet}. 
      */
     public static final class Builder {
         private Map<String, Allocation> allocations;

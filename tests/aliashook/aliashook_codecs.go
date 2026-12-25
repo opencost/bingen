@@ -329,14 +329,18 @@ func (target *Holder) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this Holder instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *Holder) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this Holder instance
@@ -569,14 +573,18 @@ func (target *Hooked) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this Hooked instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *Hooked) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this Hooked instance

@@ -57,6 +57,13 @@ func TestUnderlying(t *testing.T) {
 		return &AliasType{BasicType: NewBasicType("", name, TypeAlias, false, false), Alias: of}
 	}
 	innerAlias := alias("InnerAlias", inner)
+	reference := func(name string, to GenType) *ReferenceType {
+		return &ReferenceType{
+			BasicType: NewBasicType("", name, TypeReference, false, false),
+			Resolve:   func() GenType { return to },
+		}
+	}
+	external := reference("time.Time", nil)
 
 	cases := []struct {
 		name string
@@ -70,6 +77,12 @@ func TestUnderlying(t *testing.T) {
 		// a pointer to an alias resolves to the alias's target; callers check the
 		// pointer through t.IsNilable() before unwrapping
 		{"pointer to alias", innerAlias.CreatePtr(), inner},
+		// types declared after they are used are references to the type
+		{"reference to alias", reference("InnerAlias", innerAlias), inner},
+		{"alias of reference", alias("OuterAlias", reference("InnerAlias", innerAlias)), inner},
+		{"reference to struct", reference("Inner", inner), inner},
+		{"external reference", external, external},
+		{"alias of external reference", alias("Stamp", external), external},
 	}
 
 	for _, tc := range cases {

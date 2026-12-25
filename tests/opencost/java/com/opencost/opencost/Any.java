@@ -26,7 +26,7 @@ public record Any(Map<String, String> labels, AssetProperties properties, Offset
     }
 
     /** 
-     * Mutable builder the decoder uses to accumulate fields and apply defaults. 
+     * Mutable builder for {@link Any}. 
      */
     public static final class Builder {
         private Map<String, String> labels;

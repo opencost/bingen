@@ -26,7 +26,7 @@ public record Disk(Map<String, String> labels, AssetProperties properties, Offse
     }
 
     /** 
-     * Mutable builder the decoder uses to accumulate fields and apply defaults. 
+     * Mutable builder for {@link Disk}. 
      */
     public static final class Builder {
         private Map<String, String> labels;

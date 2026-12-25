@@ -26,7 +26,7 @@ public record AllocationProperties(String cluster, String node, String container
     }
 
     /** 
-     * Mutable builder the decoder uses to accumulate fields and apply defaults. 
+     * Mutable builder for {@link AllocationProperties}. 
      */
     public static final class Builder {
         private String cluster;

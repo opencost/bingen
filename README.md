@@ -107,6 +107,24 @@ package stuff
 //go:generate bingen -package=stuff -version=2
 ```
 
+Declare an interface before any struct that uses it. That means earlier in the same file, or in a file whose name sorts earlier. Otherwise the generated code has no way to encode a `nil` value for it, and marshalling a struct with a `nil` value in that field returns an error:
+
+```go
+type Broken struct {
+      Thing Thing // Thing is declared below: a nil value cannot be marshalled
+}
+
+type Thing interface {
+      Name() string
+}
+
+type Working struct {
+      Thing Thing // Thing is declared above: a nil value is supported
+}
+```
+
+The same applies to slices and maps of an interface. The two cases have different encodings, so for a type that already has stored data, changing the order is a breaking change. Data written before the change can no longer be read. See the [wire format](docs/wire-format.md#7-interfaces) for details.
+
 ##### String Table 
 There exists a string table implementation which allows nested objects to leverage a shared set of strings in the encodings. For larger resources that contain many repetitive strings, this will be the most optimal option. However, the impact will be less noticeable on smaller resources. To apply a string table encoding/decoding, use the `generate` command options via `[]`:
 
@@ -172,7 +190,7 @@ type Person struct {
 In this example, `FirstName` and `LastName` will both be marshalled and unmarshalled. `FullName` will be ignored.
 
 ##### Pre and Post Processing Types
-Note: Pre and Post Processing hooks are only supported on non-streaming unmarshalling.
+Note: Pre and Post Processing hooks are not called when streaming, for either reads or writes. They operate on an instance of the type, which does not exist when streaming.
 
 You can apply pre and post processing hooks to any generated type. These hooks often work well with ignored/transient fields to ensure that any data being encoded can be populated from the transient data. Likewise, you can also ensure that any transient fields are populated on decode as well. These hooks are enabled via the `generate` options:
 
@@ -232,7 +250,9 @@ func migratePerson(p *Person, fromVersion uint8, toVersion uint8) {
 The Go hook functions are not translated to Java. For each type that enables `preprocess`, `postprocess`, or `migrate`, the Java generator writes a `<Type>Hooks` interface with a method for each enabled hook, and the generated encoder and decoder call it. These methods currently do nothing: they return the value unchanged, and custom implementations are not yet supported. In particular, a Java decoder does not migrate data read from an older version.
 
 ##### Streamable Types
-The `streamable` option generates an `io.Reader`-based streaming iterator for a type, allowing its fields to be decoded one at a time without unmarshalling the entire object into memory. Slices and maps are flattened one level deep, with each element yielded individually. This is well suited for large types where only a subset of fields need to be inspected, or where memory pressure makes loading the full object at once undesirable.
+The `streamable` option generates a stream for reading a type, described here, and a stream for writing it, described in [Streaming Writes](#streaming-writes).
+
+For reads, it generates an `io.Reader`-based streaming iterator for a type, allowing its fields to be decoded one at a time without unmarshalling the entire object into memory. Slices and maps are flattened one level deep, with each element yielded individually. This is well suited for large types where only a subset of fields need to be inspected, or where memory pressure makes loading the full object at once undesirable.
 
 To enable streaming for a type, add `streamable` to the `generate` annotation options:
 
@@ -292,6 +312,137 @@ stuff.ConfigureBingen(&stuff.BingenConfiguration{
 ```
 
 When `FileBackedStringTableEnabled` is `true`, the string table is written to a temporary file in `FileBackedStringTableDir` and individual strings are read from disk on demand. This reduces peak memory usage at the cost of additional file I/O, and pairs well with streaming reads for high-throughput processing of large binary datasets.
+
+##### Streaming Writes
+Marshalling requires a complete instance of a type in memory. For a type that is mostly one large collection, and is built from another source such as a database or a parquet file, that instance can be most of the memory used. A write stream encodes the same data without ever creating the instance.
+
+For each `streamable` type, bingen also generates:
+* `<Type>Source`, which provides the fields to encode, by name. Each slice is a `SliceSource` and each map is a `MapSource`, which hold a length and a Go iterator. All other fields have their normal type. Unexported fields are exported on the source (`oldValue` becomes `OldValue`).
+* `New<Type>WriteStream`, which returns a `BingenWriteStream`. Its `Stream` method encodes a source to an `io.Writer`.
+
+The stream reads the fields in the order they are encoded, so the order you set them in does not matter. The output is the same as marshalling an instance with the same fields, and can be read by any bingen decoder.
+
+For example, given the following types:
+```go
+package stuff
+
+type Item struct {
+      Name  string
+      Count int
+}
+
+type Inventory struct {
+      Location string
+      Items    map[string]*Item
+}
+```
+
+```go
+// @bingen:generate:Item
+// @bingen:generate[streamable]:Inventory
+```
+
+An `Inventory` can be written one `Item` at a time:
+```go
+func WriteInventory(w io.Writer, location string, count int, rows *Rows) error {
+      return stuff.NewInventoryWriteStream(w).Stream(&stuff.InventorySource{
+            Location: location,
+            Items: bstream.MapSource[string, *stuff.Item]{
+                  Len: count,      // the exact number of entries
+                  All: rows.Items, // an iter.Seq2[string, *stuff.Item]
+                  Err: rows.Err,   // optional: called after the last entry
+            },
+      })
+}
+```
+
+* `Len` is encoded before the elements, so it must be known up front. `Stream` returns an error if `All` yields more or fewer elements.
+* `Err` reports an error that caused `All` to stop early.
+* A `nil` `All` encodes a `nil` slice or map. To encode an empty one, set `All` to an iterator that yields nothing.
+* Each element is encoded before the next is requested, and is not kept. You can reuse the same value for every element.
+* Map keys must be unique. They are not checked, and decoding keeps only the last value for a repeated key.
+* If `Stream` returns an error, the `io.Writer` may contain a partial encoding, which should be discarded.
+
+###### Streaming Writes with a String Table
+A string table is encoded before everything else, so a type that uses the `stringtable` option needs a table that has already collected every string. This takes two passes over the source. The first pass counts the elements and collects their strings, and the second pass writes them.
+
+If `Inventory` is instead generated with `[streamable,stringtable]`:
+```go
+func WriteInventory(w io.Writer, location string, rows *Rows) error {
+      // first pass: count the items and collect their strings, without writing anything
+      table := stringtable.NewPrepassStringTableWriter()
+      ctx := stuff.NewEncodingContextFromWriter(io.Discard, table)
+
+      table.AddOrGet(location)
+      count := 0
+      for key, item := range rows.Items {
+            table.AddOrGet(key)
+            if err := item.MarshalBinaryWithContext(ctx); err != nil {
+                  return err
+            }
+            count++
+      }
+      if err := rows.Err(); err != nil {
+            return err
+      }
+
+      // second pass: write the items
+      return stuff.NewInventoryWriteStream(table, w).Stream(&stuff.InventorySource{
+            Location: location,
+            Items: bstream.MapSource[string, *stuff.Item]{
+                  Len: count,
+                  All: rows.Items,
+                  Err: rows.Err,
+            },
+      })
+}
+```
+
+* The table must contain every string that is encoded, including map keys, strings in nested types, and empty strings. Marshalling each element with the table's context, as above, collects exactly the strings that element uses. Strings outside of the elements, such as `location`, are added directly.
+* `Stream` returns an error that names the first string missing from the table.
+* Strings are sorted by how often they are used, so add a string each time it is used, not once.
+* A table can only be written once. Create a new table for each stream.
+* The table is held in memory, so memory use depends on the number of unique strings rather than the number of elements.
+* The table keeps the strings it collects. If your source returns strings that share a larger buffer, copy them with `strings.Clone`.
+
+The packages used above are `github.com/opencost/bingen/pkg/stream` (as `bstream`) and `github.com/opencost/bingen/pkg/table` (as `stringtable`).
+
+###### Streaming Writes in Generated Java
+The Java generator writes the same `<Type>Source` and `<Type>WriteStream` for each `streamable` type, and the output is the same as Go's. The differences are:
+* The source is created with a builder, and the stream is a static method. With a string table, the table is its first argument.
+* Elements are provided by an `Iterable`. A `List` or `Map.entrySet()` can be used directly, and a lambda that returns an `Iterator` can load elements as they are requested.
+* A `null` source encodes a `nil` slice or map, which is also the default for one that is not set. As with the generated records, a field that cannot be `nil` in Go, such as a `string`, must be set.
+* There is no `Err`. An exception thrown while iterating ends the stream and reaches the caller. A failure to write is thrown as an `UncheckedIOException`.
+* The stream does not close the `OutputStream`, or whatever the elements are read from. Use try-with-resources for both.
+
+This is the string table example from above, in Java. `Rows` opens the same data each time, and its `iterator()` returns an `Iterator<Map.Entry<String, Item>>`:
+```java
+static void writeInventory(OutputStream out, String location, Path path) throws IOException {
+    // first pass: count the items and collect their strings, without writing anything
+    PrepassStringTableWriter table = new PrepassStringTableWriter();
+    EncodingContext ctx = EncodingContext.toStream(OutputStream.nullOutputStream(), table);
+
+    table.addOrGet(location);
+    int count = 0;
+    try (Rows rows = Rows.open(path)) {
+        for (Map.Entry<String, Item> row : rows) {
+            table.addOrGet(row.getKey());
+            ItemEncoder.INSTANCE.encode(row.getValue(), ctx);
+            count++;
+        }
+    }
+
+    // second pass: write the items
+    try (Rows rows = Rows.open(path)) {
+        InventoryWriteStream.stream(table, out, InventorySource.builder()
+            .location(location)
+            .items(new MapSource<>(count, rows))
+            .build());
+    }
+}
+```
+
+`PrepassStringTableWriter`, `EncodingContext`, `MapSource`, and `SliceSource` are generated in the runtime package.
 
 #### Backwards Compatibility and Field Versioning
 Bingen supports backwards compatibility, but it depends on the user to annotate new fields with the first version the field appears and any specific default values (optional). 

@@ -83,6 +83,26 @@ func Generate(dir string, pkg string, bufferImport string, tc types.TypeCollecti
 				if err != nil {
 					panic(err)
 				}
+
+				fields, err := sourceFields(st)
+				if err != nil {
+					panic(err)
+				}
+
+				writeStreamBody, _, err := core.WriteStreamStruct(NewGoWriteStreamBackend(), st)
+				if err != nil {
+					panic(err)
+				}
+
+				err = WriteWriteStreamerTemplate(&out, WriteStreamParams{
+					Context: ctxFactory.NewContext(st.Opts),
+					Type:    t,
+					Fields:  fields,
+					Body:    writeStreamBody,
+				})
+				if err != nil {
+					panic(err)
+				}
 			}
 		}
 	}

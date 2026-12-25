@@ -356,14 +356,18 @@ func (target *Holder) MarshalBinary() (data []byte, err error) {
 }
 
 // MarshalBinary serializes the internal properties of this Holder instance
-// into an io.Writer.
+// into an io.Writer. If an error is returned, the io.Writer may contain a partial encoding.
 func (target *Holder) MarshalBinaryTo(writer io.Writer) error {
 	buff := util.NewBufferFromWriter(writer)
-	defer buff.Flush()
 
 	ctx := NewEncodingContextFromBuffer(buff, nil)
 
-	return target.MarshalBinaryWithContext(ctx)
+	if err := target.MarshalBinaryWithContext(ctx); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
 }
 
 // MarshalBinaryWithContext serializes the internal properties of this Holder instance
@@ -605,4 +609,96 @@ func (stream *HolderStream) Stream() iter.Seq2[bstream.BingenFieldInfo, *bstream
 			return
 		}
 	}
+}
+
+//--------------------------------------------------------------------------
+//  HolderWriteStream
+//--------------------------------------------------------------------------
+
+// HolderSource provides the fields of a Holder to a HolderWriteStream. Slices and maps are provided one
+// element at a time, so a Holder instance never has to exist. Fields that are not set are encoded as zero values.
+type HolderSource struct {
+	Name  string
+	Tags  bstream.SliceSource[string]
+	Count int
+}
+
+// HolderWriteStream is a single use stream which encodes a Holder to an io.Writer from a HolderSource. The
+// encoding is the same as the encoding of a Holder instance with the same fields.
+type HolderWriteStream struct {
+	writer io.Writer
+}
+
+// NewHolderWriteStream creates a new HolderWriteStream, which encodes to the provided io.Writer.
+func NewHolderWriteStream(writer io.Writer) bstream.BingenWriteStream[HolderSource] {
+	return &HolderWriteStream{
+		writer: writer,
+	}
+}
+
+// Stream encodes each field of the source to the io.Writer. If an error is returned, the io.Writer may contain a partial
+// encoding.
+func (stream *HolderWriteStream) Stream(source *HolderSource) (err error) {
+	// panics are recovered and propagated as errors
+	defer func() {
+		if r := recover(); r != nil {
+			if e, ok := r.(error); ok {
+				err = e
+			} else if s, ok := r.(string); ok {
+				err = fmt.Errorf("unexpected panic: %s", s)
+			} else {
+				err = fmt.Errorf("unexpected panic: %+v", r)
+			}
+		}
+	}()
+
+	if source == nil {
+		return fmt.Errorf("cannot stream Holder from a nil source")
+	}
+
+	buff := util.NewBufferFromWriter(stream.writer)
+	ctx := NewEncodingContextFromBuffer(buff, nil)
+
+	if err := stream.encode(ctx, source); err != nil {
+		return err
+	}
+
+	// writes are buffered and do not report errors until flushed
+	return buff.Flush()
+}
+
+// encode writes each field of the source, in wire order.
+func (stream *HolderWriteStream) encode(ctx *EncodingContext, source *HolderSource) error {
+	buff := ctx.Buffer
+	buff.WriteUInt8(DefaultCodecVersion) // version
+
+	if ctx.IsStringTable() {
+		v0 := ctx.Table.AddOrGet(source.Name)
+		buff.WriteInt(v0) // write table index
+	} else {
+		buff.WriteString(source.Name) // write string
+	}
+	if source.Tags.All == nil {
+		buff.WriteUInt8(uint8(0)) // write nil byte
+	} else {
+		buff.WriteUInt8(uint8(1))      // write non-nil byte
+		buff.WriteInt(source.Tags.Len) // source length
+	}
+	// --- [begin][write][streaming-slice]([]string) ---
+	v2 := source.Tags.ForEach(func(v1 string) error {
+		if ctx.IsStringTable() {
+			v3 := ctx.Table.AddOrGet(v1)
+			buff.WriteInt(v3) // write table index
+		} else {
+			buff.WriteString(v1) // write string
+		}
+		return buff.Err()
+	})
+	if v2 != nil {
+		return fmt.Errorf("streaming Holder.Tags: %w", v2)
+	}
+	// --- [end][write][streaming-slice]([]string) ---
+	buff.WriteInt(source.Count)
+
+	return nil
 }

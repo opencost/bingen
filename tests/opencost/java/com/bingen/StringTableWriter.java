@@ -8,49 +8,23 @@
 //
 ////////////////////////////////////////////////////////////////////////////////
 
+
 package com.bingen;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
-
 /**
- * Assigns each distinct string an insertion-ordered index and writes the table,
- * prefixed with the {@code BGST} tag, ahead of the payload.
+ * Assigns each distinct string the index it is encoded as, and writes the table
+ * those indices refer to.
  */
-public final class StringTableWriter {
-
-    private static final byte[] TAG = {'B', 'G', 'S', 'T'};
-
-    private final Map<String, Integer> indices = new LinkedHashMap<>();
-    private int next = 0;
+public interface StringTableWriter {
 
     /** 
-     * Returns the existing index for {@code s}, or assigns and returns a new one. 
+     * Returns the index for {@code s}, adding it to the table if necessary. 
      */
-    public int addOrGet(String s) {
-        Integer existing = indices.get(s);
-        if (existing != null) {
-            return existing;
-        }
-        int current = next++;
-        indices.put(s, current);
-        return current;
-    }
+    int addOrGet(String s);
 
     /** 
-     * Writes the tag, the string count, and each string in index order. 
+     * Writes the {@code BGST} tag, the string count, and each string in index
+     * order. 
      */
-    public void writeTo(WriteBuffer buff) {
-        buff.writeBytes(TAG);
-
-        String[] ordered = new String[next];
-        for (Map.Entry<String, Integer> entry : indices.entrySet()) {
-            ordered[entry.getValue()] = entry.getKey();
-        }
-
-        buff.writeInt(ordered.length);
-        for (String s : ordered) {
-            buff.writeString(s);
-        }
-    }
+    void writeTo(WriteBuffer buff);
 }

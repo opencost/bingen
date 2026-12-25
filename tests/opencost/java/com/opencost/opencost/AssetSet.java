@@ -26,7 +26,7 @@ public record AssetSet(List<String> aggregateBy, Map<String, Asset> assets, Stri
     }
 
     /** 
-     * Mutable builder the decoder uses to accumulate fields and apply defaults. 
+     * Mutable builder for {@link AssetSet}. 
      */
     public static final class Builder {
         private List<String> aggregateBy;

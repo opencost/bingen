@@ -24,7 +24,7 @@ public record PVKey(String cluster, String name) {
     }
 
     /** 
-     * Mutable builder the decoder uses to accumulate fields and apply defaults. 
+     * Mutable builder for {@link PVKey}. 
      */
     public static final class Builder {
         private String cluster;

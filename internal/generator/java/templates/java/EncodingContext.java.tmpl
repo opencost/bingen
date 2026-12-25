@@ -10,6 +10,8 @@
 
 package {{ .RuntimePackage }};
 
+import java.io.OutputStream;
+
 /**
  * Carries the write buffer and optional string table shared across a single
  * encode pass.
@@ -35,7 +37,16 @@ public final class EncodingContext {
      * Creates a context whose string fields are indexed into a string table. 
      */
     public static EncodingContext withStringTable() {
-        return new EncodingContext(WriteBuffer.create(), new StringTableWriter());
+        return new EncodingContext(WriteBuffer.create(), new IndexedStringTableWriter());
+    }
+
+    /**
+     * Creates a context that encodes to a stream. The table can be null, to encode
+     * without one. To collect the strings that a value uses, without writing it,
+     * encode it to {@link OutputStream#nullOutputStream()}.
+     */
+    public static EncodingContext toStream(OutputStream out, StringTableWriter table) {
+        return new EncodingContext(WriteBuffer.toStream(out), table);
     }
 
     /** 
@@ -61,7 +72,8 @@ public final class EncodingContext {
 
     /**
      * Returns the fully-encoded payload. When a string table is active, it is
-     * written (with its tag) ahead of the payload.
+     * written (with its tag) ahead of the payload. It throws if the context
+     * encodes to a stream.
      */
     public byte[] toBytes() {
         byte[] payload = buffer.bytes();

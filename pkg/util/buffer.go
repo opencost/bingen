@@ -312,11 +312,25 @@ func (b *Buffer) Peek(length int) ([]byte, error) {
 	return b.r.Peek(length)
 }
 
-// Flush will attempt to flush any pending writes if the buffer is in write-only mode.
-func (b *Buffer) Flush() {
+// Flush writes any pending data to the underlying io.Writer if the buffer is in write-only
+// mode. It returns the first error encountered by any write since the buffer was created, as
+// the individual Write methods do not report errors.
+func (b *Buffer) Flush() error {
 	if b.IsWriteOnly() {
-		_ = b.w.Flush()
+		return b.w.Flush()
 	}
+	return nil
+}
+
+// Err returns the first error encountered by any write to the underlying io.Writer, without
+// flushing. Writes are buffered, so an error is only known once the data reaches the io.Writer.
+func (b *Buffer) Err() error {
+	if b.IsWriteOnly() {
+		// an empty write has no effect other than returning the bufio.Writer's stored error
+		_, err := b.w.Write(nil)
+		return err
+	}
+	return nil
 }
 
 // this should be inlined

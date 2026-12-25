@@ -2,6 +2,7 @@ package util
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"math"
 	"math/rand/v2"
@@ -332,7 +333,9 @@ func TestBufferWriterSupport(t *testing.T) {
 	buf.WriteUInt64(uint64(123456))
 	buf.WriteInt16(44)
 	buf.WriteFloat32(float32(5.0))
-	buf.Flush()
+	if err := buf.Flush(); err != nil {
+		t.Fatalf("Flush() = %v", err)
+	}
 
 	readerBuff := NewBufferFromBytes(byteBuff.Bytes())
 	b := readerBuff.ReadBool()
@@ -454,5 +457,86 @@ func TestTooLargeStringTruncate(t *testing.T) {
 	}
 	if plusOneRead != expectedPlusOne {
 		t.Errorf("Expected large string values to be equivalent!")
+	}
+}
+
+// failingWriter accepts limit bytes, then fails every write with err.
+type failingWriter struct {
+	limit int
+	err   error
+}
+
+func (fw *failingWriter) Write(p []byte) (int, error) {
+	if len(p) > fw.limit {
+		n := fw.limit
+		fw.limit = 0
+		return n, fw.err
+	}
+	fw.limit -= len(p)
+	return len(p), nil
+}
+
+func TestBufferFlush(t *testing.T) {
+	errWrite := errors.New("disk full")
+
+	writerBuffer := func(limit int) func() *Buffer {
+		return func() *Buffer {
+			return NewBufferFromWriter(&failingWriter{limit: limit, err: errWrite})
+		}
+	}
+
+	tests := map[string]struct {
+		buffer func() *Buffer
+		writes int
+		want   error
+	}{
+		"writer succeeds":                        {buffer: writerBuffer(1 << 20), writes: 10},
+		"nothing written":                        {buffer: writerBuffer(0), writes: 0},
+		"writer fails on flush":                  {buffer: writerBuffer(0), writes: 1, want: errWrite},
+		"writer fails before flush":              {buffer: writerBuffer(0), writes: 10_000, want: errWrite},
+		"read/write buffer has nothing to flush": {buffer: NewBuffer, writes: 10},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			buf := tt.buffer()
+			for i := range tt.writes {
+				buf.WriteInt(i)
+			}
+
+			// the error must persist, so a repeated Flush cannot report success
+			for range 2 {
+				if err := buf.Flush(); !errors.Is(err, tt.want) {
+					t.Fatalf("Flush() = %v, want %v", err, tt.want)
+				}
+			}
+		})
+	}
+}
+
+func TestBufferErr(t *testing.T) {
+	errWrite := errors.New("disk full")
+
+	out := new(bytes.Buffer)
+	buf := NewBufferFromWriter(out)
+	buf.WriteInt(1)
+	if err := buf.Err(); err != nil {
+		t.Errorf("Err() = %v, want nil", err)
+	}
+	if out.Len() != 0 {
+		t.Errorf("Err() flushed %d bytes", out.Len())
+	}
+
+	// the error is reported as soon as the buffered data overflows, before any flush
+	buf = NewBufferFromWriter(&failingWriter{err: errWrite})
+	for i := range 10_000 {
+		buf.WriteInt(i)
+	}
+	if err := buf.Err(); !errors.Is(err, errWrite) {
+		t.Errorf("Err() = %v, want %v", err, errWrite)
+	}
+
+	if err := NewBuffer().Err(); err != nil {
+		t.Errorf("Err() of a read/write buffer = %v, want nil", err)
 	}
 }
