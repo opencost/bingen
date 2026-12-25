@@ -11,6 +11,37 @@ concurrency:
   group: update-go-version
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: bash
+
+env:
+  BRANCH: chore/update-go-version
+  AUTO_MERGE: ${{ vars.GO_VERSION_AUTO_MERGE_ENABLED }}
+  APP_BOT_ID: '369582988' # Bot account for oc-dependabot-merge-app
+  # Read the branch and PR together. Both jobs check out only main.
+  STATE_QUERY: |
+    query($branch: String!, $ref: String!) {
+      repository(owner: "opencost", name: "bingen") {
+        id
+        main: ref(qualifiedName: "refs/heads/main") { target { oid } }
+        ref(qualifiedName: $ref) {
+          target { ... on Commit {
+            oid tree { oid } parents(first: 1) { totalCount nodes { oid } }
+            author { user { databaseId } }
+            signature { isValid wasSignedByGitHub state }
+          } }
+        }
+        pullRequests(first: 2, states: OPEN, headRefName: $branch) {
+          nodes {
+            id number baseRefName headRefOid isCrossRepository isDraft reviewDecision
+            commits { totalCount } author { ... on Bot { databaseId } }
+            isInMergeQueue autoMergeRequest { enabledAt }
+          }
+        }
+      }
+    }
+
 jobs:
   check-and-update-go:
     name: Check and update Go version
@@ -31,15 +62,20 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Test the updater
-        run: python3 -B -m unittest discover -b -s .github/scripts
-
       - name: Find the latest stable Go release
         id: version
-        shell: bash
         run: |
-          curl --fail --silent --show-error --retry 3 'https://go.dev/dl/?mode=json' |
-            python3 .github/scripts/go_update.py version
+          current=$(awk '/^go / {print substr($0,4)}' go.mod)
+          [[ "$current" =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,2}$ ]]
+          latest=$(curl -fsS --retry 3 'https://go.dev/dl/?mode=json' | jq -er '
+            map(select(.stable == true) |
+              if (.version | test("^go(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*)){2}\\z"))
+              then .version[2:] else error("Invalid stable Go version") end)
+            | max_by(split(".") | map(tonumber)) // error("No stable Go release")')
+          echo "Current Go $current, latest stable $latest"
+          if [[ "$latest" != "$current" ]] && printf '%s\n' "$current" "$latest" | sort -V -C; then
+            echo "version=$latest" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Setup Go
         if: steps.version.outputs.version
@@ -48,8 +84,29 @@ jobs:
           go-version: ${{ steps.version.outputs.version }}
           cache: false
 
-      # Keep refreshing the linter alongside Go so a newer compatible build
-      # can unblock a pending minor upgrade. Such PRs require human review.
+      # Build the only tree eligible for approval from the trusted main revision.
+      # Repeat independently in the review job. No PR content is used as input.
+      - name: Compute the expected patch
+        id: patch
+        if: steps.version.outputs.version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: &patch |
+          [[ "$GITHUB_REPOSITORY" == opencost/bingen && "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          current=$(git show HEAD:go.mod | awk '$1 == "go" {print $2}')
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$ ]]
+          if [[ "$current" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "${current%.*}" == "${VERSION%.*}" ]] &&
+             (( 10#${VERSION##*.} > 10#${current##*.} )); then
+            export GIT_INDEX_FILE="$RUNNER_TEMP/patch-index"
+            git read-tree HEAD
+            blob=$(git show HEAD:go.mod | sed -E "s/^go [0-9.]+$/go $VERSION/" | git hash-object -w --stdin)
+            git update-index --cacheinfo "100644,$blob,go.mod"
+            tree=$(git write-tree)
+            [[ "$tree" != "$(git rev-parse 'HEAD^{tree}')" ]]
+            echo "tree=$tree" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Update the module and linter
         if: steps.version.outputs.version
         env:
@@ -59,19 +116,17 @@ jobs:
           go mod edit -go="$VERSION"
           GOTOOLCHAIN=local go mod tidy
           lint=$(gh release view --repo golangci/golangci-lint --json tagName --jq .tagName)
-          [[ "$lint" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          [[ "$lint" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "$lint" > .golangci-lint-version
 
       - name: Create App token for the update
         id: app
-        # A missing credential must fail the opt-in pilot. With the switch off,
-        # allow ordinary PR creation even if the App isn't configured yet.
         if: >-
           steps.version.outputs.version &&
-          (vars.GO_VERSION_AUTO_MERGE_ENABLED == 'true' ||
+          (env.AUTO_MERGE == 'true' ||
            (vars.DEPENDABOT_MERGE_APP_CLIENT_ID && env.HAS_APP_KEY == 'true'))
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
+        with: &app
           client-id: ${{ vars.DEPENDABOT_MERGE_APP_CLIENT_ID }}
           private-key: ${{ secrets.DEPENDABOT_MERGE_APP_PRIVATE_KEY }}
           permission-contents: write
@@ -83,9 +138,91 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           APP_SLUG: ${{ steps.app.outputs.app-slug }}
-          AUTO_MERGE: ${{ vars.GO_VERSION_AUTO_MERGE_ENABLED }}
           VERSION: ${{ steps.version.outputs.version }}
-        run: python3 .github/scripts/go_update.py publish
+          PATCH_TREE: ${{ steps.patch.outputs.tree }}
+        run: |
+          bot=$APP_BOT_ID
+          if [[ -z "$APP_SLUG" && "$AUTO_MERGE" != true ]]; then
+            bot=41898282 # github-actions[bot] can publish for manual review
+          elif [[ "$APP_SLUG" != oc-dependabot-merge-app ]]; then
+            echo "::error::Missing or unexpected Go update App"
+            exit 1
+          fi
+
+          api="repos/$GITHUB_REPOSITORY"
+          state=$(timeout 30s gh api graphql -f query="$STATE_QUERY" -f branch="$BRANCH" -f ref="refs/heads/$BRANCH" |
+            jq -e '.data.repository | select(.main.target.oid == env.GITHUB_SHA and
+              (.pullRequests.nodes | type == "array" and length <= 1))') || {
+            echo "::error::Main moved or the update branch is ambiguous. Check open PRs before retrying."
+            exit 1
+          }
+          old=$(jq -r '.ref.target.oid // empty' <<< "$state")
+          pr=$(jq -r '.pullRequests.nodes[0].number // empty' <<< "$state")
+          if [[ -n "$pr" ]]; then
+            # An approved PR must not carry its approval over to different changes.
+            if ! jq -e --argjson bot "$bot" '
+              .ref.target as $h | .pullRequests.nodes[0] |
+              .baseRefName == "main" and .isCrossRepository == false and .isDraft == false and
+              .isInMergeQueue == false and .autoMergeRequest == null and .commits.totalCount == 1 and
+              .reviewDecision != "APPROVED" and .reviewDecision != "CHANGES_REQUESTED" and
+              .headRefOid == $h.oid and .author.databaseId == $bot and $h.author.user.databaseId == $bot and
+              $h.parents.totalCount == 1 and $h.signature.isValid and $h.signature.wasSignedByGitHub and
+              $h.signature.state == "VALID"' <<< "$state" >/dev/null; then
+              echo "::warning::Leaving existing Go PR #$pr untouched. Check its history before retrying."
+              exit 0
+            fi
+          elif [[ -n "$old" ]]; then
+            # Only reuse a leftover branch if that very commit was merged into main.
+            timeout 30s gh api "$api/commits/$old/pulls" | jq -e --arg old "$old" '
+              any(.[]; .merged_at and .base.ref == "main" and .head.sha == $old and
+                .head.ref == env.BRANCH and .head.repo.full_name == env.GITHUB_REPOSITORY)' >/dev/null
+          fi
+
+          export GIT_INDEX_FILE="$RUNNER_TEMP/update-index"
+          git read-tree HEAD
+          git add -- go.mod go.sum .golangci-lint-version
+          tree=$(git write-tree)
+          base=$(git rev-parse 'HEAD^{tree}')
+          [[ "$tree" != "$base" ]]
+          title="chore: update Go version to go$VERSION"
+          sha=$old
+          if [[ -z "$pr" ]] || ! jq -e --arg tree "$tree" '
+            .ref.target | .tree.oid == $tree and .parents.nodes[0].oid == env.GITHUB_SHA' <<< "$state" >/dev/null; then
+            # Let GitHub sign for the calling App. Compare the published tree with the local one.
+            jq -n --arg base "$base" --rawfile mod go.mod --rawfile sum go.sum --rawfile lint .golangci-lint-version '
+              {base_tree: $base, tree: ({"go.mod":$mod, "go.sum":$sum, ".golangci-lint-version":$lint}
+                | to_entries | map({path:.key, mode:"100644", type:"blob", content:.value}))}' |
+              timeout 30s gh api "$api/git/trees" --input - | jq -e --arg tree "$tree" '.sha == $tree' >/dev/null
+            sha=$(timeout 30s gh api "$api/git/commits" -f message="$title" -f tree="$tree" -f "parents[]=$GITHUB_SHA" |
+              jq -er 'select(.verification.verified == true) | .sha | select(test("^[a-f0-9]{40}$"))')
+
+            # Require the exact previous tip, even when refreshing onto a newer main.
+            jq --arg sha "$sha" '{
+              query: "mutation($input: UpdateRefsInput!) { updateRefs(input: $input) { clientMutationId } }",
+              variables: {input: {repositoryId: .id, refUpdates: [{
+                name: ("refs/heads/" + env.BRANCH), force: (.ref != null),
+                beforeOid: (.ref.target.oid // "0000000000000000000000000000000000000000"), afterOid: $sha
+              }]}}
+            }' <<< "$state" | timeout 30s gh api graphql --input - | jq -e '.data.updateRefs' >/dev/null
+
+            current=$(git show HEAD:go.mod | awk '$1 == "go" {print $2}')
+            body="Update the minimum Go version from $current to $VERSION."
+            if ! git diff --cached --quiet -- .golangci-lint-version; then
+              body+=$'\n\n'"Update golangci-lint from $(git show HEAD:.golangci-lint-version) to $(cat .golangci-lint-version)."
+            fi
+            if [[ -n "$pr" ]]; then
+              timeout 30s gh api -X PATCH "$api/pulls/$pr" -f title="$title" -f body="$body" >/dev/null
+            else
+              pr=$(timeout 30s gh api "$api/pulls" -f base=main -f head="$BRANCH" -f title="$title" -f body="$body" | jq -er '.number')
+              timeout 30s gh api "$api/issues/$pr/labels" -f 'labels[]=automated' -f 'labels[]=dependencies' -f 'labels[]=go-version-update' >/dev/null
+            fi
+          fi
+          echo "Go update PR #$pr at $sha"
+          if [[ "$AUTO_MERGE" == true && "$tree" == "$PATCH_TREE" ]]; then
+            printf 'pr=%s\nhead=%s\n' "$pr" "$sha" >> "$GITHUB_OUTPUT"
+          else
+            echo "Manual review required for this update."
+          fi
 
   merge-go-patch:
     name: Verify and queue the Go patch
@@ -98,33 +235,134 @@ jobs:
       checks: read
       pull-requests: write
     env:
-      AUTO_MERGE: ${{ vars.GO_VERSION_AUTO_MERGE_ENABLED }}
       PR_NUMBER: ${{ needs.check-and-update-go.outputs.pr }}
       HEAD_SHA: ${{ needs.check-and-update-go.outputs.head }}
       VERSION: ${{ needs.check-and-update-go.outputs.version }}
     steps:
-      # Only run code from the scheduled main revision, never the PR branch.
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
 
+      - name: Recompute the expected patch from main
+        id: patch
+        run: *patch
+
       - name: Wait for required checks
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 .github/scripts/go_update.py check
+          PATCH_TREE: ${{ steps.patch.outputs.tree }}
+          WAIT: 'true'
+        run: &verify |
+          [[ "$AUTO_MERGE" == true && -n "$PATCH_TREE" ]]
+          api="repos/$GITHUB_REPOSITORY"
+          rules=$(timeout 30s gh api "$api/rules/branches/main?per_page=100")
+          checks=$(jq -ce '
+            select(any(.[]; .type == "merge_queue") and
+              any(.[]; .type == "pull_request" and .parameters.required_approving_review_count >= 1)) |
+            [.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]] |
+            select(all(.[]; .integration_id == 15368)) | map(.context) | unique |
+            select((["backend", "Verify generated codecs are committed", "Analyze (go)",
+              "format-check", "lint", "Scan for vulnerabilities"] - .) == [])' <<< "$rules") || {
+            echo "::error::Check the merge queue, approval requirement and required Actions checks on main"
+            exit 1
+          }
+          if [[ "$WAIT" == false ]] && ! jq -e 'any(.[]; .type == "pull_request" and
+            .parameters.dismiss_stale_reviews_on_push)' <<< "$rules" >/dev/null; then
+            echo "::warning::Consider dismissing stale approvals on main. An approval may survive a later push."
+          fi
+
+          for attempt in {1..45}; do
+            result=$(timeout 30s gh api "$api/commits/$HEAD_SHA/check-runs?app_id=15368&filter=latest&per_page=100" |
+              jq -er --argjson checks "$checks" '
+                if .total_count != (.check_runs | length) then error("Incomplete check results") else . end |
+                [.check_runs[] | select(.name as $name | $checks | index($name))] |
+                if any(.[]; .head_sha != env.HEAD_SHA or .app.id != 15368 or
+                    (.status == "completed" and .conclusion != "success")) then error("Required CI did not pass")
+                elif any(.[]; .status != "completed") or ($checks - map(.name)) != [] then "pending"
+                else "passed" end')
+            if [[ "$result" == passed ]]; then break; fi
+            if [[ "$WAIT" != true || "$attempt" == 45 ]]; then
+              echo "::error::Required checks missing or pending for $HEAD_SHA"
+              exit 1
+            fi
+            sleep 20
+          done
+
+          # Bind the review to one GitHub-signed App commit with exactly the expected tree.
+          pr_id=$(timeout 30s gh api graphql -f query="$STATE_QUERY" -f branch="$BRANCH" -f ref="refs/heads/$BRANCH" |
+            jq -er '.data.repository | .ref.target as $h | .pullRequests.nodes as $prs |
+              select(.main.target.oid == env.GITHUB_SHA and ($prs | length) == 1 and
+                $h.oid == env.HEAD_SHA and $h.tree.oid == env.PATCH_TREE and
+                $h.parents.totalCount == 1 and $h.parents.nodes[0].oid == env.GITHUB_SHA and
+                $h.author.user.databaseId == (env.APP_BOT_ID | tonumber) and
+                $h.signature.isValid and $h.signature.wasSignedByGitHub and $h.signature.state == "VALID") |
+              $prs[0] | select(.number == (env.PR_NUMBER | tonumber) and .headRefOid == env.HEAD_SHA and
+                .author.databaseId == (env.APP_BOT_ID | tonumber) and .commits.totalCount == 1 and
+                .baseRefName == "main" and .isCrossRepository == false and .isDraft == false and
+                .isInMergeQueue == false and .autoMergeRequest == null and .reviewDecision == "REVIEW_REQUIRED") | .id') || {
+            echo "::error::PR #$PR_NUMBER no longer matches the trusted Go patch. Check the base, signature and diff."
+            exit 1
+          }
+          echo "id=$pr_id" >> "$GITHUB_OUTPUT"
 
       - name: Create merge queue token
         id: queue
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.DEPENDABOT_MERGE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.DEPENDABOT_MERGE_APP_PRIVATE_KEY }}
-          permission-contents: write
-          permission-pull-requests: write
+        with: *app
 
-      - name: Recheck the patch, approve and monitor the queue
+      - name: Recheck protections, CI and the exact patch before approval
+        id: verify
         env:
           GH_TOKEN: ${{ github.token }}
-          QUEUE_TOKEN: ${{ steps.queue.outputs.token }}
-        run: python3 .github/scripts/go_update.py queue
+          PATCH_TREE: ${{ steps.patch.outputs.tree }}
+          WAIT: 'false'
+        run: *verify
+
+      - name: Approve the verified commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_TOKEN: ${{ steps.queue.outputs.token != '' && steps.queue.outputs.app-slug == 'oc-dependabot-merge-app' }}
+        run: |
+          [[ "$HAS_TOKEN" == true ]]
+          timeout 30s gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/reviews" -f event=APPROVE -f commit_id="$HEAD_SHA" |
+            jq -e '.state == "APPROVED" and .commit_id == env.HEAD_SHA' >/dev/null
+
+      - name: Queue only the approved commit
+        id: enqueue
+        env:
+          GH_TOKEN: ${{ steps.queue.outputs.token }}
+          PR_ID: ${{ steps.verify.outputs.id }}
+        run: |
+          # Leave GraphQL variables for the API to bind.
+          # shellcheck disable=SC2016
+          entry=$(timeout 30s gh api graphql -f query='mutation($input: EnqueuePullRequestInput!) {
+            enqueuePullRequest(input: $input) { mergeQueueEntry { id } }
+          }' -f "input[pullRequestId]=$PR_ID" -f "input[expectedHeadOid]=$HEAD_SHA" |
+            jq -er '.data.enqueuePullRequest.mergeQueueEntry.id')
+          echo "Queued #$PR_NUMBER at $HEAD_SHA"
+          echo "entry=$entry" >> "$GITHUB_OUTPUT"
+
+      - name: Watch the merge queue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_ID: ${{ steps.verify.outputs.id }}
+          ENTRY: ${{ steps.enqueue.outputs.entry }}
+        run: |
+          for _ in {1..30}; do
+            sleep 20
+            # shellcheck disable=SC2016
+            merged=$(timeout 30s gh api graphql -f id="$PR_ID" -f query='query($id: ID!) {
+              node(id: $id) { ... on PullRequest { merged headRefOid mergeQueueEntry { id } } }
+            }' | jq -er '.data.node |
+              if .headRefOid != env.HEAD_SHA then error("PR changed in the queue")
+              elif .merged then "yes"
+              elif .mergeQueueEntry.id != env.ENTRY then error("PR left the merge queue")
+              else "pending" end')
+            if [[ "$merged" == yes ]]; then
+              echo "Merged #$PR_NUMBER"
+              exit 0
+            fi
+          done
+          echo "::error::PR #$PR_NUMBER is still queued. Check its timeline before retrying."
+          exit 1

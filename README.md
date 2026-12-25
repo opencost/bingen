@@ -484,16 +484,17 @@ human review. The updater leaves unsigned or manually edited PRs alone.
    permissions above. The scheduled workflow needs the client ID variable
    and the private key as an **Actions secret**. Leave
    `GO_VERSION_AUTO_MERGE_ENABLED` unset or `false` for the first run.
-   Confirm the App signs the commit and PR checks start automatically.
+   Confirm GitHub signs the App's commit and PR checks start automatically.
    Without App credentials the disabled pilot can still open a PR using
    `GITHUB_TOKEN`, which may require approval to run CI.
 2. Require the merge queue, at least one approval and all six CI checks on
    `main`. Allow Actions to approve PRs. Set the Actions
    variable `GO_VERSION_AUTO_MERGE_ENABLED` to `true` and run the workflow
    again or wait for the next scheduled run. The Dependabot switch is independent.
-3. The updater waits up to 15 minutes for the required checks. It rechecks
-   the revision before approval and asks the App to queue that exact commit.
-   GitHub runs the required checks again in the queue.
+3. The updater waits up to 15 minutes for the required checks. Before
+   approving, it verifies the App identity, signature, exact change, branch
+   rules and checks again. The App queues that same commit. On the first
+   eligible patch, confirm that the queue runs CI again and the PR merges.
 
 We recommend dismissing stale approvals on `main`. If this setting is off,
 the Go updater warns and continues. An approval could still count after a
@@ -504,5 +505,5 @@ minutes, check its timeline and any existing approval before retrying.
 Setting the Go switch to `false` stops future automated approvals. Cancel
 an active run or pending queue entry separately if needed.
 
-Run the offline updater tests from the repository root with Python 3.11+
-using `python3 -B -m unittest discover -b -s .github/scripts`.
+To check the workflow locally, run
+`actionlint .github/workflows/update-go-version.yaml` with ShellCheck installed.
